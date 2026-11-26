@@ -185,11 +185,11 @@ Which encodes a knowledge graph that looks like:
 
 .. _fully_fledged_demo:
 
-Fully fledged demo
-~~~~~~~~~~~~~~~~~~
+Mapping demo
+~~~~~~~~~~~~
 
-This tutorial tries to show as much as possible of OntoWeaver's features, with
-all explanations inserted as comments in the actual files.
+This tutorial tries to show as much as possible of OntoWeaver's mapping
+features, with all explanations inserted as comments in the actual files.
 
 .. figure:: ../OntoWeaver__simple-summary.svg
 

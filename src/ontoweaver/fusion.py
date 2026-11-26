@@ -1,12 +1,11 @@
 """ High-level fusion module.
 """
-
 import sys
+import yaml
 import logging
 
 from typing import Optional
 from alive_progress import alive_bar
-from abc import abstractmethod, ABCMeta
 
 from . import base
 from . import fuse
@@ -14,10 +13,191 @@ from . import merge
 from . import congregate
 from . import serialize
 from . import errormanager
+from . import exceptions
+from . import register
 
 logger = logging.getLogger("ontoweaver")
 
-class Fusioner(errormanager.ErrorManager, metaclass=ABCMeta):
+def register_all(bc = None):
+    """Register all known classes of the fusion engine.
+    """
+    register.for_yaml(serialize.node_id)
+    register.for_yaml(serialize.node_id_label)
+    register.for_yaml(serialize.node_all)
+    register.for_yaml(serialize.node_id_western_name_initials)
+    register.for_yaml(serialize.edge_id)
+    register.for_yaml(serialize.edge_id_label)
+    register.for_yaml(serialize.edge_source_target)
+    register.for_yaml(serialize.edge_source_target_label)
+    register.for_yaml(serialize.edge_all)
+    register.for_yaml(serialize.id)
+    register.for_yaml(serialize.id_label)
+    register.for_yaml(serialize.all)
+    register.for_yaml(serialize.per_type)
+    register.for_yaml(serialize.from_transformer)
+
+    register.for_yaml(congregate.serialize_nodes)
+    register.for_yaml(congregate.serialize_edges)
+
+    register.for_yaml(pairwise)
+
+    register.for_yaml(fuse.edge_attributes)
+    register.for_yaml(fuse.node_attributes)
+
+    register.for_yaml(merge.error_if_called)
+    register.for_yaml(merge.dictry.per_property)
+    register.for_yaml(merge.dictry.as_sets)
+    register.for_yaml(merge.string.function)
+    register.for_yaml(merge.string.use_key)
+    register.for_yaml(merge.string.use_first)
+    register.for_yaml(merge.string.use_last)
+    register.for_yaml(merge.string.ensure_identical)
+    register.for_yaml(merge.string.use_longer)
+    register.for_yaml(merge.string.use_shorter)
+    register.for_yaml(merge.string.ordered_set)
+    register.for_yaml(merge.date.earliest)
+    register.for_yaml(merge.date.latest)
+
+    if bc:
+        register.for_yaml(merge.string.specific_type, ontology = bc._get_ontology())
+        register.for_yaml(merge.string.generic_type , ontology = bc._get_ontology())
+    else:
+        logger.warning(
+            "You did not pass a BioCypher instance to the fusion.Engine, " \
+            "the following mergers are disabled: " \
+            "`merge.string.specific_type`, `merge.string.generic_type`.")
+
+
+class Engine:
+
+    k_nodes = "nodes"
+    k_edges = "edges"
+    k_dups = "find_duplicates"
+    k_fusion = "fusion"
+
+    def __init__(self, config, bc = None, error_manager = errormanager.default):
+        self.error = error_manager
+        self.config = config
+        self.init_checks()
+
+        register_all(bc)
+
+
+    def basic_error(self, msg, section = "fusion config"):
+        self.error.delay_error(msg, section = section)
+
+
+    def check_instances(self, subdic, path = []):
+        logger.debug(f"{'/'.join(path)}: {subdic}")
+
+        if subdic is None:
+            self.basic_error(f"I must have a tag in the `{'/'.join(path)}/` section.")
+
+        if isinstance(subdic, dict):
+            for key in subdic:
+                if key != "with":
+                    # Recursive call.
+                    self.check_withs(subdic[key], path + [key])
+        # else:
+        #     if not isinstance(subdic, yaml.YAMLObject):
+        #         self.basic_error(f"I must have a known tag in the `{'/'.join(path)}/` section.")
+
+
+    def check_basics(self, section):
+        assert section in [self.k_nodes, self.k_edges]
+
+        # Check permanent keys.
+        if section not in self.config:
+            self.basic_error(f"I must have a `{section}` section.")
+        else:
+            if self.k_dups not in self.config[section]:
+                self.basic_error(f"I must have a `{self.k_dups}` key in the `{section}` section.")
+            else:
+                self.check_instances(self.config[section][self.k_dups], [section, self.k_dups])
+
+            if "fusion" not in self.config[section]:
+                self.basic_error(f"I must have a `{self.k_fusion}` key in the `{section}` section.")
+            else:
+                self.check_instances(self.config[section][self.k_fusion], [section, self.k_fusion])
+
+
+    def init_checks(self):
+        self.check_basics(self.k_nodes)
+        self.check_basics(self.k_edges)
+        if self.error.log_all():
+            self.error("There were errors during the parsing.",
+                section = "fusion config",
+                exception = exceptions.ParsingDeclarationsError)
+
+
+    def __call__(self, nodes, edges):
+
+        logger.debug("NODES FUSION...")
+
+        # Instantiate functors managing how to find duplicates.
+        # Here, we consider elements to be duplicates if they have the same ID.
+        nodes_congregater = self.config[self.k_nodes][self.k_dups]
+
+        # Actually build the dictionary of duplicates.
+        for n in nodes_congregater(nodes):
+            pass # shows progress bar
+
+        # Instantiate the fusion that will proceeds on pairs of nodes.
+        nodes_fusioner = self.config[self.k_nodes][self.k_fusion]
+
+        # fusioned_nodes = set()
+        fusioned_nodes = []  # faster than a set
+        # Actually run the fusion.
+        for n in nodes_fusioner(nodes_congregater):
+            # fusioned_nodes.add(n)
+            fusioned_nodes.append(n)
+
+
+        logger.debug("EDGES REMAP...")
+
+        # If the fusion merged nodes with different IDs,
+        # then the existing edges will have deprecated sources and targets.
+        # We need to "remap" them to the new IDs.
+
+        # The fusion kepts track of theses changes (if any)
+        # in the following dictionary:
+        ID_mapping = self.config[self.k_nodes][self.k_fusion].fuser.ID_mapping
+
+        if len(ID_mapping) > 0:
+            # If there is a need to remap.
+            remaped_edges = []
+            # The remap_edge() function apply the ID_mapping onto the previous edges.
+            for e in ontoweaver.fusion.remap_edges(edges, ID_mapping):
+                remaped_edges.append(e)
+        else:
+            # If we use on_ID/use_key,
+            # we shouldn't have any need to remap sources and target IDs in edges.
+            remaped_edges = edges
+
+
+        logger.debug("EDGES FUSION...")
+        # Find duplicates
+        edges_congregater = self.config[self.k_edges][self.k_dups]
+
+        for e in edges_congregater(remaped_edges):
+            pass # progress bar
+
+        edges_fusioner = self.config[self.k_edges][self.k_fusion]
+
+        fusioned_edges = []
+        for e in edges_fusioner(edges_congregater):
+            fusioned_edges.append(e)
+
+        logger.debug('Convert back elements to BioCypher tuples...')
+        # Another way to convert back elements, this is equivalent
+        # to the ontoweaver.ow2bc() function that we saw above.
+        fnodes = [n.as_tuple() for n in fusioned_nodes]
+        fedges = [e.as_tuple() for e in fusioned_edges]
+
+        return fnodes, fedges
+
+
+class Fusioner:
     """"Interface for classes going over a list of duplicates to decide how to fuse them.
 
     The contract is to be called on a congregate.Congregater object,
@@ -28,15 +208,15 @@ class Fusioner(errormanager.ErrorManager, metaclass=ABCMeta):
 
     Derived classes should implement the __call__ method.
     """
-    @abstractmethod
+
+    # @abstractmethod
     def __call__(self, congregater: congregate.Congregater) -> set[base.Element]:
         raise NotImplementedError
 
-    def __init__(self, raise_errors = True):
-        super().__init__(raise_errors)
+    def __init__(self, **kwargs): # TODO error_manager = errormanager.default):
+        self.error = errormanager.deprecate_raise_errors(**kwargs)
 
-
-class Reduce(Fusioner):
+class pairwise(Fusioner):
     """A Fusioner that operates on the duplicates list by reducing it.
 
     This processes the given Congregater hosting the list of duplicates by
@@ -49,16 +229,17 @@ class Reduce(Fusioner):
 
     It returns a set of unique (fused) Elements.
     """
-
+    # <TODO update when deprecated>
     def __init__(self,
-        fuser: fuse.Fuser,
+        fuse: fuse.Fuser,
         progress_bar = False,
-        raise_errors = True,
+        **kwargs
     ):
-        self.fuser = fuser
+        super().__init__(**kwargs)
+        # </ update when deprecated>
+        self.fuser = fuse
         self.progress_bar = progress_bar
         self.nb_fusions = 0
-        super().__init__(raise_errors)
 
 
     def step(self, key, elem_list):
@@ -106,8 +287,13 @@ class Reduce(Fusioner):
                 f = self.step(key, elem_list)
                 yield f
 
-        self.delay_info(f"Congregated {len(congregater)} unique {type(congregater).__name__}.")
-        self.delay_info(f"Performed {self.nb_fusions} fusion operations.")
+        self.error.delay_info(f"Congregated {len(congregater)} unique {type(congregater).__name__}.")
+        self.error.delay_info(f"Performed {self.nb_fusions} fusion operations.")
+
+class Reduce(pairwise):
+    def __init__(self, *args, **kwargs):
+        logger.warning(f"Class `fusion.Reduce` is deprecated, use `fusion.pairwise` instead")
+        super().__init__(*args, **kwargs)
 
 
 def remap_edges(edges, ID_mapping):
@@ -169,6 +355,8 @@ def reconciliate_nodes(nodes, reconciliate_sep = "|", raise_errors = True, progr
     Returns:
         the list of fused nodes and the ID mapping dictionary
     """
+    logger.warning(f"`reconciliate_nodes` is deprecated.")
+
     assert all(isinstance(n, tuple) for n in nodes), "I can only reconciliate BioCypher's tuples"
     assert all(len(n) == 3 for n in nodes), "This does not seem to be BioCypher's tuples"
 
@@ -223,6 +411,8 @@ def reconciliate_edges(edges, reconciliate_sep = "|", raise_errors = True, progr
     Returns:
         the list of fused edges
     """
+    logger.warning(f"`reconciliate_nodes` is deprecated.")
+
     assert all(isinstance(e, tuple) for e in edges), "I can only reconciliate BioCypher's tuples"
     assert all(len(e) == 5 for e in edges), "This does not seem to be BioCypher's tuples"
 
@@ -260,7 +450,7 @@ def reconciliate_edges(edges, reconciliate_sep = "|", raise_errors = True, progr
     return fusioned_edges
 
 
-def reconciliate(nodes, edges, reconciliate_sep = "|", raise_errors = True, progress_bar = False):
+def reconciliate(nodes, edges, bc = None, reconciliate_sep = "|", raise_errors = True, progress_bar = False):
     """Operates a simple fusion on the given lists of elements.
 
     A "reconciliation" finds nodes with duplicated IDs
@@ -276,31 +466,104 @@ def reconciliate(nodes, edges, reconciliate_sep = "|", raise_errors = True, prog
 
     See reconciliate_nodes and reconciliate_edges for details.
     """
+    logger.warning(f"`ontoweaver.fusion.reconciliate` is deprecated, use `ontoweaver.fusion.fusion` instead.")
+
     assert all(isinstance(n, tuple) for n in nodes), "I can only reconciliate BioCypher's tuples"
     assert all(len(n) == 3 for n in nodes), "This does not seem to be BioCypher's tuples"
 
     assert all(isinstance(e, tuple) for e in edges), "I can only reconciliate BioCypher's tuples"
     assert all(len(e) == 5 for e in edges), "This does not seem to be BioCypher's tuples"
 
-    fusioned_nodes, ID_mapping = reconciliate_nodes(nodes, reconciliate_sep = reconciliate_sep, raise_errors = raise_errors, progress_bar = progress_bar)
+    yconfig = f'''
+nodes:
+    find_duplicates: !serialize_nodes
+        key: !node_id
+    fusion: !pairwise
+        fuse: !node_attributes
+            merge_id: !use_key
+            merge_label: !ensure_identical
+            merge_props: !as_sets
+                separator: '{reconciliate_sep}'
+edges:
+    find_duplicates: !serialize_edges
+        key: !edge_source_target_label
+    fusion: !pairwise
+        fuse: !edge_attributes
+            merge_id: !ordered_set
+                separator: '{reconciliate_sep}'
+            merge_label: !ensure_identical
+            merge_props: !as_sets
+                separator: '{reconciliate_sep}'
+            merge_source: !use_last
+            merge_target: !use_last
+    '''
 
-    # EDGES REMAP
-    # If we use on_ID/use_key,
-    # we shouldn't have any need to remap sources and target IDs in edges.
-    assert(len(ID_mapping) == 0)
-    # If one change this, you may want to remap like this:
-    if len(ID_mapping) > 0:
-        remaped_edges = []
-        for e in remap_edges(edges, ID_mapping):
-            remaped_edges.append(e)
-        # logger.debug("Remaped edges:")
-        # for n in remaped_edges:
-        #     logger.debug("\t"+repr(n))
-    else:
-        remaped_edges = edges
+    errmgr = errormanager.ErrorManager(raise_errors, progress_bar)
+    config = yaml.full_load(yconfig)
+    fusion = Engine(config, bc, errmgr)
 
-    fusioned_edges = reconciliate_edges(remaped_edges, reconciliate_sep = reconciliate_sep, raise_errors = raise_errors, progress_bar = progress_bar)
+    return fusion(nodes, edges)
 
-    # Return as tuples
-    return [n.as_tuple() for n in fusioned_nodes], [e.as_tuple() for e in fusioned_edges]
+
+def fusion(nodes: list[tuple], edges: list[tuple], bc = None, reconciliate_sep = "|", raise_errors = True, progress_bar = False, fusion_config = None) -> tuple[str]:
+    """
+    Reconciliates duplicated nodes and edges, then writes them using BioCypher.
+
+    Args:
+        nodes (list): A list of nodes to be reconciliated and written.
+        edges (list): A list of edges to be reconciliated and written.
+        reconciliate_sep (str): The separator to use for combining values in reconciliation. Defaults to None.
+        progress_bar: if True, will show progress bars
+        raise_errors: Whether to raise errors encountered during the mapping, and stop the mapping process. Defaults to True.
+
+    Returns:
+        str: The path to the import file.
+    """
+    assert all(isinstance(n, tuple) for n in nodes), "I can only reconciliate BioCypher's tuples, maybe you forgot to call `ontoweaver.ow2bc`?"
+    assert all(len(n) == 3 for n in nodes), "This does not seem to be BioCypher's tuples"
+
+    assert all(isinstance(e, tuple) for e in edges), "I can only reconciliate BioCypher's tuples, maybe you forgot to call `ontoweaver.ow2bc`?"
+    assert all(len(e) == 5 for e in edges), "This does not seem to be BioCypher's tuples"
+
+    assert fusion_config is None or type(fusion_config) == str, "`fusion_config` should be a string here"
+
+    logger.info("Fuse duplicated nodes and edges...")
+
+    if not fusion_config:
+        # Default fusion: properties reconciliation.
+        fusion_config = f'''
+nodes:
+    find_duplicates: !serialize_nodes
+        key: !node_id
+    fusion: !pairwise
+        progress_bar: {progress_bar}
+        fuse: !node_attributes
+            merge_id: !use_key
+            merge_label: !ensure_identical
+            merge_props: !as_sets
+                separator: '{reconciliate_sep}'
+edges:
+    find_duplicates: !serialize_edges
+        key: !edge_source_target_label
+    fusion: !pairwise
+        progress_bar: {progress_bar}
+        fuse: !edge_attributes
+            merge_id: !ordered_set
+                separator: '{reconciliate_sep}'
+            merge_label: !ensure_identical
+            merge_props: !as_sets
+                separator: '{reconciliate_sep}'
+            merge_source: !use_last
+            merge_target: !use_last
+        '''
+
+    errmgr = errormanager.ErrorManager(raise_errors)
+    register_all(bc)
+    config = yaml.full_load(fusion_config)
+    fusion = Engine(config, bc, errmgr)
+    fnodes, fedges = fusion(nodes, edges)
+
+    logger.debug(f"OK, {len(fnodes)} nodes and {len(fedges)} edges after fusion")
+
+    return fnodes,fedges
 

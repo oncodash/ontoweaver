@@ -18,6 +18,8 @@ import subprocess
 import jsonargparse
 import xdg_base_dirs as xdg
 
+import biocypher
+
 import ontoweaver
 
 def config_logger(name):
@@ -154,11 +156,14 @@ def make_cli_parser(appname, config_files):
         logger = logger, # FIXME jsonargparse seems to override any later config of logging, this seems like a bug.
     )
 
-    do.add_argument("mapping", metavar="FILE:MAPPING", nargs="+",
-        help=f"Run the given YAML MAPPING to extract data from the tabular FILE (usually a CSV). Several mappings can be passed to {appname}. You may also use the same mapping on different data files. If set to `STDIN`, will read the list of mappings from standard input.")
+    do.add_argument("mapping", metavar="DATA:MAPPING", nargs="+",
+        help=f"Run the given YAML MAPPING to extract data from the tabular DATA (usually a CSV). Several mappings can be passed to {appname}. You may also use the same mapping on different data files. If set to `STDIN`, will read the list of mappings from standard input.")
 
     do.add_argument("-c", "--config", metavar="FILE", action=jsonargparse.ActionConfigFile,
         help=f"The {appname} configuration file, which can host the same arguments than the command line tool. [default: {' or '.join(config_files)}]")
+
+    do.add_argument("-f", "--fusion", metavar="FILE", default="RECONCILIATION",
+        help=f"The fusion strategy YAML configuration file. [default: %(default)s (properties reconciliation)]")
 
     do.add_argument("-C", "--biocypher-config", metavar="FILE", default="biocypher_config.yaml",
         help="The BioCypher config file (the one managing ontologies and the output backend). [default: %(default)s]")
@@ -288,6 +293,7 @@ def extract(asked):
 
     logger.debug("OntoWeave parameters:")
 
+    logger.debug(f"    fusion: `{asked.fusion}`")
     logger.debug(f"    config: `{asked.biocypher_config}`")
     logger.debug(f"    schema: `{asked.biocypher_schema}`")
     logger.debug(f"    auto-schema: `{asked.auto_schema}`")
@@ -445,26 +451,43 @@ def extract(asked):
 
 
 def reconciliate(bc_nodes, bc_edges, asked):
+    logger.warning("`ontoweave.reconciliate` is deprecated, use `ontoweave.fusion` instead.")
+
+
+def fusion(bc_nodes, bc_edges, bc, asked):
+
+    fusion_config = None
+    if asked.fusion and asked.fusion != "RECONCILIATION":
+        check_file(asked.fusion)
+        try:
+            with open(asked.fusion, 'r') as fd:
+                fusion_config = fd.read()
+        except Exception as e:
+            logger.error(e)
+            logger.error(f"I cannot read the YAML fusion config file `{asked.fusion}`")
+            raise e
 
     logger.info("Fusing data...")
     fnodes, fedges = call_with_error_handling(
         # function
-        ontoweaver.reconciliate,
+        ontoweaver.fusion.fusion,
         # its arguments
         bc_nodes,
         bc_edges,
+        bc = bc,
         reconciliate_sep = asked.prop_sep,
         raise_errors = not asked.pass_errors,
         progress_bar = asked.progress_bars,
+        fusion_config = fusion_config,
         # Error handling parameters
         debug = asked.debug,
-        section = "weaving"
+        section = "fusion"
     )
 
     return fnodes,fedges
 
 
-def write(fnodes, fedges, asked):
+def write(fnodes, fedges, bc, asked):
 
     if asked.sort == "none":
         sort_key = None
@@ -491,8 +514,7 @@ def write(fnodes, fedges, asked):
         # arguments
         snodes,
         sedges,
-        biocypher_config_path = asked.biocypher_config,
-        schema_path = asked.biocypher_schema,
+        bc = bc,
         raise_errors = not asked.pass_errors,
         # Error handling parameters
         debug = asked.debug,
@@ -516,3 +538,9 @@ def write(fnodes, fedges, asked):
 
     return import_file
 
+
+def make_biocypher(asked):
+        return biocypher.BioCypher(
+            biocypher_config_path = asked.biocypher_config,
+            schema_config_path = asked.biocypher_schema
+        )

@@ -2,18 +2,17 @@
 """
 
 import sys
+import yaml
 import logging
 
 from alive_progress import alive_bar
-from abc import ABCMeta as ABSTRACT, ABCMeta, abstractmethod
 
 from . import base
 from . import serialize
 
 logger = logging.getLogger("ontoweaver")
 
-
-class Congregater(metaclass=ABCMeta):
+class Congregater:
     """Interface for classes detecting duplicated elements (nodes or edges) in BioCypher's tuple lists.
 
     Their contract is to produce a dictionary mapping a key to a list of duplicates.
@@ -26,23 +25,16 @@ class Congregater(metaclass=ABCMeta):
     """
 
     def __init__(self,
-        serializer: serialize.Serializer = serialize.All(),
+        serializer: serialize.Serializer = serialize.all(),
         progress_bar = False,
     ):
-        self._serializer = serializer
-        self._duplicates = {}
+        logger.debug(f"Instantiate: Congregater/{type(self).__name__}({serializer},{progress_bar})")
+        self.serializer = serializer
+        self.duplicates = {}
         self.progress_bar = progress_bar
 
     def __len__(self):
-        return len(self._duplicates)
-
-    @property
-    def serializer(self):
-        return self._serializer
-
-    @property
-    def duplicates(self):
-        return self._duplicates
+        return len(self.duplicates)
 
     def __call__(self, biocypher_tuples):
         """Call interface
@@ -50,6 +42,7 @@ class Congregater(metaclass=ABCMeta):
         Args:
             biocypher_tuples: a list of tuples in the BioCypher format for nodes and/or edges.
         """
+        logger.debug(dir(self))
         if self.progress_bar:
             with alive_bar(len(biocypher_tuples), file=sys.stderr) as progress:
                 for e in self.call(biocypher_tuples):
@@ -59,7 +52,7 @@ class Congregater(metaclass=ABCMeta):
             for e in self.call(biocypher_tuples):
                 yield e
 
-    @abstractmethod
+    # @abstractmethod
     def call(self, biocypher_tuples):
         """Call interface
 
@@ -74,7 +67,7 @@ class Congregate(Congregater):
 
     def __init__(self,
         elem_cls: base.Element,
-        serializer: serialize.Serializer = serialize.All(),
+        serializer: serialize.Serializer = serialize.all(),
         progress_bar = False,
         statistics = True,
     ):
@@ -84,12 +77,14 @@ class Congregate(Congregater):
             elem_cls: the class of the Elements that will be processed.
             serializer: a serialize.Serializer object giving the key on which to detect duplicated elements.
         """
-        logger.debug(f"Instantiate Congregate {type(self).__name__} for element {elem_cls.__name__} with serializer {type(serializer).__name__}")
+        logger.debug(f"Instantiate: Congregate/{type(self).__name__}({elem_cls},{serializer},{progress_bar},{statistics})")
+        # logger.debug(f"Instantiate Congregate {type(self).__name__} for element {elem_cls.__name__} with serializer {type(serializer).__name__}")
+        super().__init__(serializer, progress_bar)
         assert(issubclass(elem_cls, base.Element))
         self._elem_cls = elem_cls
         self.statistics = statistics
         self.types_duplicates = {}
-        super().__init__(serializer, progress_bar)
+        assert hasattr(self, "progress_bar")
 
     def call(self, biocypher_tuples):
         """Call interface
@@ -104,13 +99,13 @@ class Congregate(Congregater):
             if self.statistics:
                 self.types_duplicates[elem.label] = self.types_duplicates.get(elem.label, 0) + 1
 
-            self._duplicates.setdefault(elem, []).append(elem)
+            self.duplicates.setdefault(elem, []).append(elem)
 
             yield elem
 
-        logger.info(f"Congregated {len(self._duplicates)} unique {self._elem_cls.__name__}s.")
+        logger.info(f"Congregated {len(self.duplicates)} unique {self._elem_cls.__name__}s.")
         if logger.level == "DEBUG":
-            for k,l in self._duplicates.items():
+            for k,l in self.duplicates.items():
                 logger.debug(f"  Key `{k}` => {len(l)} elements")
 
         if self.types_duplicates:
@@ -119,11 +114,11 @@ class Congregate(Congregater):
                 logger.info(f"    `{t}`: {n}")
 
 
-class Nodes(Congregate):
+class serialize_nodes(Congregate):
     """A Congregater that detects duplicated Nodes."""
 
     def __init__(self,
-        serializer: serialize.Serializer = serialize.All(),
+        key: serialize.Serializer = serialize.all(),
         progress_bar = False,
     ):
         """ Constructor.
@@ -131,14 +126,20 @@ class Nodes(Congregate):
         Args:
             serializer: a serialize.Serializer object giving the key on which to detect duplicated Nodes.
         """
-        super().__init__(base.Node, serializer, progress_bar)
+        super().__init__(base.Node, key, progress_bar)
+        assert hasattr(self, "progress_bar")
+
+class Nodes(serialize_nodes):
+    def __init__(self, *args, **kwargs):
+        logger.warning(f"Class `{__name__}.{self.__class__.__name__}` is deprecated, use `{__name__}.{self.__class__.__bases__[0].__name__}` instead.")
+        super().__init__(*args, **kwargs)
 
 
-class Edges(Congregate):
+class serialize_edges(Congregate):
     """A Congregater that detects duplicated Edges."""
 
     def __init__(self,
-        serializer: serialize.Serializer = serialize.All(),
+        key: serialize.Serializer = serialize.all(),
         progress_bar = False,
     ):
         """ Constructor.
@@ -146,5 +147,10 @@ class Edges(Congregate):
         Args:
             serializer: a serialize.Serializer object giving the key on which to detect duplicated Nodes.
         """
-        super().__init__(base.GenericEdge, serializer, progress_bar)
+        super().__init__(base.GenericEdge, key, progress_bar)
+
+class Edges(serialize_edges):
+    def __init__(self, *args, **kwargs):
+        logger.warning(f"Class `{__name__}.{self.__class__.__name__}` is deprecated, use `{__name__}.{self.__class__.__bases__[0].__name__}` instead.")
+        super().__init__(*args, **kwargs)
 

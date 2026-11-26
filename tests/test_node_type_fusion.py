@@ -34,16 +34,16 @@ def test_node_type_fusion():
         schema_config_path = "tests/test_node_type_fusion/schema_config.yaml"
     )
 
-    as_keys  = ontoweaver.merge.string.UseKey()
-    as_sub_type = ontoweaver.merge.string.SpecificType(bc._get_ontology())
-    in_lists = ontoweaver.merge.dictry.Append()
+    as_keys  = ontoweaver.merge.string.use_key()
+    as_sub_type = ontoweaver.merge.string.specific_type(bc._get_ontology())
+    in_lists = ontoweaver.merge.dictry.as_sets()
     fuser = ontoweaver.fuse.Members(ontoweaver.base.Node,
             merge_ID    = as_keys,
             merge_label = as_sub_type,
             merge_prop  = in_lists,
         )
 
-    fusioner = ontoweaver.fusion.Reduce(fuser)
+    fusioner = ontoweaver.fusion.pairwise(fuser)
     fusioned = fusioner(congregater)
 
     logger.debug("Fusioned items:")
@@ -93,16 +93,16 @@ def test_generic_common_subtype_multiple_inheritance():
         schema_config_path = "tests/test_node_type_fusion/schema_config.yaml"
     )
 
-    as_keys  = ontoweaver.merge.string.UseKey()
-    as_sub_type = ontoweaver.merge.string.SpecificType(bc._get_ontology())
-    in_lists = ontoweaver.merge.dictry.Append()
+    as_keys  = ontoweaver.merge.string.use_key()
+    as_sub_type = ontoweaver.merge.string.specific_type(bc._get_ontology())
+    in_lists = ontoweaver.merge.dictry.as_sets()
     fuser = ontoweaver.fuse.Members(ontoweaver.base.Node,
             merge_ID    = as_keys,
             merge_label = as_sub_type,
             merge_prop  = in_lists,
         )
 
-    fusioner = ontoweaver.fusion.Reduce(fuser)
+    fusioner = ontoweaver.fusion.pairwise(fuser)
     fusioned = fusioner(congregater)
 
     logger.debug("Fusioned items:")
@@ -156,16 +156,16 @@ def test_most_specific_common_supertype():
     )
     # bc.show_ontology_structure()
 
-    as_keys  = ontoweaver.merge.string.UseKey()
-    as_sub_type = ontoweaver.merge.string.GenericType(bc._get_ontology())
-    in_lists = ontoweaver.merge.dictry.Append()
+    as_keys  = ontoweaver.merge.string.use_key()
+    as_sub_type = ontoweaver.merge.string.generic_type(bc._get_ontology())
+    in_lists = ontoweaver.merge.dictry.as_sets()
     fuser = ontoweaver.fuse.Members(ontoweaver.base.Node,
             merge_ID    = as_keys,
             merge_label = as_sub_type,
             merge_prop  = in_lists,
         )
 
-    fusioner = ontoweaver.fusion.Reduce(fuser)
+    fusioner = ontoweaver.fusion.pairwise(fuser)
     fusioned = fusioner(congregater)
 
     logger.debug("Fusioned items:")

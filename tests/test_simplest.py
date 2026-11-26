@@ -30,11 +30,20 @@ def test_simplest():
     logging.debug(f"EDGES: {edges}")
     bc_nodes = [n.as_tuple() for n in nodes]
     bc_edges = [e.as_tuple() for e in edges]
+    for n in bc_nodes:
+        assert len(n) == 3
+    for e in bc_edges:
+        assert len(e) == 5
+
     fnodes, fedges = ontoweaver.fusion.reconciliate(
         bc_nodes,
         bc_edges,
         reconciliate_sep=","
     )
+    for n in fnodes:
+        assert len(n) == 3
+    for e in fedges:
+        assert len(e) == 5
 
     logging.debug(fnodes)
     logging.debug(fedges)

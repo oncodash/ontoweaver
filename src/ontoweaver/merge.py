@@ -1,15 +1,15 @@
 """ Information fusion classes managing how to merge two items.
 """
-from abc import ABCMeta, abstractmethod
-import logging
+import yaml
 import copy
-from collections import OrderedDict
+import rdflib
+import logging
 
 import networkx as nx;
-import rdflib
-from rdflib.extras.external_graph_libs import rdflib_to_networkx_digraph
 
 from datetime import datetime
+from collections import OrderedDict
+from rdflib.extras.external_graph_libs import rdflib_to_networkx_digraph
 
 from . import base
 from . import exceptions
@@ -17,7 +17,7 @@ from . import errormanager
 
 logger = logging.getLogger("ontoweaver")
 
-class Merger(errormanager.ErrorManager, metaclass=ABCMeta):
+class Merger:
     """Interface for classes merging two member variable of Elements.
 
     The contract is to take two variables of the same type,
@@ -53,8 +53,10 @@ class Merger(errormanager.ErrorManager, metaclass=ABCMeta):
     See the `string.UseKey` class for an example of minimal implementation.
     """
 
-    def __init__(self, raise_errors = True, delayed_print_limit = 20):
-        super().__init__(raise_errors, delayed_print_limit)
+    def __init__(self, **kwargs): # TODO error_manager = errormanager.default):
+        # FIXME deprecate
+        self.error = errormanager.deprecate_raise_errors(**kwargs)
+
         self.merged = {}
 
     def __call__(self, key, lhs, rhs):
@@ -99,7 +101,7 @@ class Merger(errormanager.ErrorManager, metaclass=ABCMeta):
         """
         self.merged = value
 
-    @abstractmethod
+    # @abstractmethod
     def merge(self, key, lhs, rhs) -> None:
         """Get whatever state is of interest in the given key or pair of elements.
 
@@ -116,16 +118,24 @@ class Merger(errormanager.ErrorManager, metaclass=ABCMeta):
         return self.merged
 
 
-class ErrorIfCalled(Merger):
-    def __init__(self, raise_errors = True, delayed_print_limit = 20):
-        super().__init__(raise_errors, delayed_print_limit)
+class error_if_called(Merger):
+
+    def __init__(self, **kwargs): # TODO error_manager = errormanager.default):
+        super().__init__(**kwargs)
+        self.error = errormanager.deprecate_raise_errors(**kwargs)
         self.merged = {}
 
     def merge(self, key, lhs, rhs):
         self.error(
-            f"You asked for this merger not to be called, but is was"\
-            f" on element `{key}`, merging: `{lhs}` and `{rhs}`.",
+            f"You asked for this merger not to be called, " \
+            f"but it was called on element `{key}`, " \
+            f"merging: `{lhs}` and `{rhs}`.",
             exception = exceptions.FusionError)
+
+class ErrorIfCalled(error_if_called):
+    def __init__(self, *args, **kwargs):
+        logger.warning(f"Class `{__name__}.{self.__class__.__name__}` is deprecated, use `{__name__}.{self.__class__.__bases__[0].__name__}` instead.")
+        super().__init__(*args, **kwargs)
 
 
 class dictry:
@@ -137,8 +147,13 @@ class dictry:
         Basically implements `precheck` with asserting that key is a base.Element
         and lhs & rhs are dict.
         """
-        def __init__(self, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+
+        # def __init__(self, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
             self.merged = {}
 
         def precheck(self, key, lhs: dict[str,str], rhs: dict[str,str]) -> None:
@@ -150,7 +165,7 @@ class dictry:
             assert(isinstance(value, dict))
             self.merged = value
 
-        @abstractmethod
+        # @abstractmethod
         def merge(self, key, lhs: dict[str,str], rhs: dict[str,str]) -> dict[str,str]:
             raise NotImplementedError
 
@@ -161,19 +176,23 @@ class dictry:
             self.merged = {}
 
 
-    class PerProperty(DictryMerger):
-        def __init__(self, pmergers: dict[str,Merger] = None, default_key = '*', raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+    class per_property(DictryMerger):
+        # def __init__(self, properties: dict[str,Merger] = None, default_key = '*', error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, properties: dict[str,Merger] = None, default_key = '*', **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
 
-            if not pmergers:
+            if not properties:
+                logger.warning(f"You did not indicate any `properties` in `{self.__class__.__name__}`.")
                 self.pmergers = {}
             else:
-                self.pmergers = pmergers
+                self.pmergers = properties
 
             self.default_key = default_key
             if self.default_key not in self.pmergers.keys():
                 logger.warning(
-                    f"You did not indicate a default property merger in `PerProperty`.")
+                    f"You did not indicate a default property merger in `{self.__class__.__name__}`. I have default_key: `{default_key}`, and properties: {properties}.")
 
             # "Specified" properties (defined by the user).
             self.specified = set(self.pmergers.keys()).difference(self.default_key)
@@ -203,7 +222,7 @@ class dictry:
             logger.debug(f"        {self.merged}")
 
         def merge(self, key, lhs: dict[str,str], rhs: dict[str,str]) -> dict[str,str]:
-            logger.debug(f"PerProperty({ {k:type(v).__name__ for k,v in self.pmergers.items()} })")
+            logger.debug(f"{self.__class__.__name__}({ {k:type(v).__name__ for k,v in self.pmergers.items()} })")
             logger.debug(f"Call merge({key}, {lhs}, {rhs}):")
             logger.debug(f"  specified: {self.specified}")
 
@@ -243,17 +262,29 @@ class dictry:
                 else: # p not in lhs and p not in rhs
                     continue
 
+    class PerProperty(per_property):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.dictry.{self.__class__.__name__}` is deprecated, use `{__name__}.dictry.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
 
-    class Append(DictryMerger):
+
+    class as_sets(DictryMerger):
         """Merge dictionaries by removing duplicated values
         and aggregating values that are different in a list.
 
         returns a string, where all values are joined.
         """
 
-        def __init__(self, reconciliate_sep = "|", raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
-            self.reconciliate_sep = reconciliate_sep
+        # def __init__(self, separator = "|", error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, separator = "|", **kwargs):
+            super().__init__(**kwargs)
+            if "reconciliate_sep" in kwargs:
+                logger.warning(f"`reconciliate_sep` is deprecated in `Append`, use `separator`.")
+                separator = kwargs["reconciliate_sep"]
+            # </ update when deprecated>
+
+            self.separator = separator
 
         def set(self, merged) -> None:
             assert(isinstance(merged, dict))
@@ -269,8 +300,8 @@ class dictry:
                     self.merged[k] = e
                 else: # First encounter.
                     # Can be on a previously joined string.
-                    if self.reconciliate_sep in v:
-                        u = set(v.split(self.reconciliate_sep))
+                    if self.separator in v:
+                        u = set(v.split(self.separator))
                     else:
                         u = set((v,))
                     self.merged[k] = u.union(e)
@@ -283,11 +314,11 @@ class dictry:
 
         def get(self) -> dict:
             merged = {}
-            if self.reconciliate_sep:
+            if self.separator:
                 for k,v in self.merged.items():
                     assert(isinstance(v, set))
                     # Convert sets as str.
-                    merged[k] = self.reconciliate_sep.join(v)
+                    merged[k] = self.separator.join(v)
                 return merged
             else:
                 for k,v in self.merged.items():
@@ -295,6 +326,11 @@ class dictry:
                     # Convert sets as list.
                     merged[k] = list(v)
                 return merged
+
+    class Append(as_sets):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.dictry.{self.__class__.__name__}` is deprecated, use `{__name__}.dictry.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
 
 
 class string:
@@ -306,8 +342,12 @@ class string:
         Basically implements `precheck` with asserting that key is a base.Element
         and lhs & rhs are str.
         """
-        def __init__(self, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
             self.merged = {}
 
         def precheck(self, key, lhs: str, rhs: str):
@@ -315,7 +355,7 @@ class string:
             assert(isinstance(lhs, str))
             assert(isinstance(rhs, str))
 
-        @abstractmethod
+        # @abstractmethod
         def merge(self, key, lhs: str, rhs: str) -> str:
             raise NotImplementedError
 
@@ -323,12 +363,17 @@ class string:
             return str(self.merged)
 
 
-    class Function(StringMerger):
-        
-        def __init__(self, binary_function = None, unary_function = lambda x:x, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+    class function(StringMerger):
+
+        # def __init__(self, binary_function = None, unary_function = lambda x:x, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, binary_function = None, unary_function = lambda x:x, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
+            # FIXME implement function loading for fusion config
             if not binary_function:
-                msg = f"merge.Function needs at least one binary function to works."
+                msg = f"merge.{self.__class__.__name__} needs at least one binary function to works."
                 logger.error(msg)
                 raise exceptions.FusionConfigurationError(msg)
             self.bf = binary_function
@@ -337,28 +382,56 @@ class string:
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set( self.bf( self.uf(lhs), self.uf(rhs)) )
 
-    class UseKey(StringMerger):
+    class Function(function):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class use_key(StringMerger):
         """Use the key when merging"""
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set(key)
 
-    class UseFirst(StringMerger):
+    class UseKey(use_key):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class use_first(StringMerger):
         """Use the first (leftmost) seen object when merging"""
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set(lhs)
 
-    class UseLast(StringMerger):
+    class UseFirst(use_first):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class use_last(StringMerger):
         """Use the last (rightmost) seen object when merging"""
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set(rhs)
 
-    class EnsureIdentical(StringMerger):
+    class UseLast(use_last):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class ensure_identical(StringMerger):
         """If the merged values are not all identical, raise a exceptions.FusionError.
         If no error is raised, the last seen value is returned."""
+        # def __init__(self, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
 
-        def __init__(self, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
             self.merged = {}
+
         def merge(self, key, lhs: str, rhs: str) -> str:
             if self.merged:
                 if self.merged != lhs or self.merged != rhs:
@@ -368,35 +441,76 @@ class string:
                     raise exceptions.FusionError(f"Merged value `{lhs}`/`{rhs}` not identical.`")
             self.set(lhs) # Should be equal to rhs.
 
-    class UseLonger(StringMerger):
+    class EnsureIdentical(ensure_identical):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class use_longer(StringMerger):
         """Use the last (rightmost) seen object when merging"""
-        def __init__(self, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
             self.merged = {}
+
         def merge(self, key, lhs: str, rhs: str) -> str:
             if len(rhs) > len(lhs):
                 self.set(rhs)
             else:
                 self.set(lhs)
 
-    class UseShorter(StringMerger):
+    class UseLonger(use_longer):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class use_shorter(StringMerger):
         """Use the last (rightmost) seen object when merging"""
-        def __init__(self, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
             self.merged = {}
+
         def merge(self, key, lhs: str, rhs: str) -> str:
             if len(rhs) < len(lhs):
                 self.set(rhs)
             else:
                 self.set(lhs)
 
-    class SpecificType(StringMerger):
+    class UseShorter(use_shorter):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+    class TypeMerger(StringMerger):
+        # <TODO update when deprecated>
+        def __init__(self, ontology, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
+            self.ontology = ontology
+
+
+    class specific_type(StringMerger):
         """If the merged values are not all identical, sets the most generic common subtype
         in the ontology hierarchy as the value."""
 
-        
-        def __init__(self, ontology, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, ontology, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, ontology, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
+            # FIXME handle ontology file loading for fusion config
             self.ontology = ontology
 
         def merge(self, key, lhs: str, rhs: str) -> str:
@@ -431,14 +545,23 @@ class string:
                 self.set(merge)
                 logger.debug(f"`{merge}`")
 
+    class SpecificType(specific_type):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
 
-    class GenericType(StringMerger):
+
+    class generic_type(StringMerger):
         """If the merged values are not all identical, sets the most specific common supertype
         in the ontology hierarchy as the value."""
 
-        
-        def __init__(self, ontology, raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, ontology, error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, ontology, **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
+            # FIXME handle ontology file loading for fusion config
             self.ontology = ontology
 
         def merge(self, key, lhs: str, rhs: str) -> str:
@@ -473,8 +596,13 @@ class string:
                 self.set(merge)
                 logger.debug(f"`{merge}`")
 
+    class GenericType(generic_type):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
 
-    class OrderedSet(StringMerger):
+
+    class ordered_set(StringMerger):
         """Aggregate all seen values, ordered lexicographically.
 
         returns a string, where all values are joined.
@@ -482,10 +610,18 @@ class string:
         Internally, this stores values as keys in an OrderedDict,
         and serialize in strings when the value is get.
         """
-        def __init__(self, reconciliate_sep = "|", raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+
+        # def __init__(self, separator = "|", error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, separator = "|", **kwargs):
+            super().__init__(**kwargs)
+            if "reconciliate_sep" in kwargs:
+                logger.warning(f"`reconciliate_sep` is deprecated in `OrderedSet`, use `separator`.")
+                separator = kwargs["reconciliate_sep"]
+            # </ update when deprecated>
+
             self.reset()
-            self.sep = reconciliate_sep
+            self.sep = separator
 
         def reset(self):
             self.merged = OrderedDict()
@@ -510,11 +646,21 @@ class string:
         def get(self) -> str:
             return self.sep.join(self.merged.keys())
 
+    class OrderedSet(ordered_set):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.string.{self.__class__.__name__}` is deprecated, use `{__name__}.string.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
 class date:
-    
+
     class DateMerger(string.StringMerger):
-        def __init__(self, date_format="%Y-%m-%d %H:%M:%S", raise_errors = True, delayed_print_limit = 20):
-            super().__init__(raise_errors, delayed_print_limit)
+        # def __init__(self, date_format="%Y-%m-%d %H:%M:%S", error_manager = errormanager.default):
+        # <TODO update when deprecated>
+        def __init__(self, date_format="%Y-%m-%d %H:%M:%S", **kwargs):
+            super().__init__(**kwargs)
+            # </ update when deprecated>
+
             self.merged = {}
             self.date_format = date_format
 
@@ -522,11 +668,22 @@ class date:
             ldate = datetime.strptime(lhs, self.date_format)
             rdate = datetime.strptime(rhs, self.date_format)
             return ldate, rdate
-    
-    class Earliest(DateMerger):
+
+    class earliest(DateMerger):
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set( min(*(self.make_dates(lhs, rhs)) ))
 
-    class Latest(DateMerger):
+    class Earliest(earliest):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.date.{self.__class__.__name__}` is deprecated, use `{__name__}.date.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+    class latest(DateMerger):
         def merge(self, key, lhs: str, rhs: str) -> str:
             self.set( max(*(self.make_dates(lhs, rhs)) ))
+
+    class Latest(latest):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.date.{self.__class__.__name__}` is deprecated, use `{__name__}.date.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+

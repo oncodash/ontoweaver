@@ -17,7 +17,7 @@ class MyMax(ontoweaver.merge.string.StringMerger):
         self.set( max(int(lhs), int(rhs)) )
 
 
-def test_fusion():
+def test_fusion_base():
 
     logger.debug("Load data...")
 

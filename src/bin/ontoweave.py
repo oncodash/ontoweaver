@@ -14,11 +14,14 @@ def main():
     # Call mappings
     bc_nodes, bc_edges = ontoweaver.ontoweave.extract(asked)
 
+    # Instantiate BioCypher
+    bc = ontoweaver.ontoweave.make_biocypher(asked)
+
     # Basic fusion
-    fnodes,fedges = ontoweaver.ontoweave.reconciliate(bc_nodes, bc_edges, asked)
+    fnodes,fedges = ontoweaver.ontoweave.fusion(bc_nodes, bc_edges, bc, asked)
 
     # Sort, write, call import script
-    import_file = ontoweaver.ontoweave.write(fnodes, fedges, asked)
+    import_file = ontoweaver.ontoweave.write(fnodes, fedges, bc, asked)
 
     # Output import file on stdout, in case the user would want to capture it.
     print(import_file)

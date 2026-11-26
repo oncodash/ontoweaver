@@ -1,7 +1,7 @@
 .. _mapping-api:
 
-Writing a mapping
------------------
+Mapping & transformers
+----------------------
 
 OntoWeaver essentially creates a Biocypher adapter from the description
 of a mapping from a table to ontology types. As such, its core input is
@@ -1298,6 +1298,46 @@ The property is then mapped onto "row_drug", which is not ambiguous.
             # Here we need row_drug, or else we wouldn't know
             # to which drug to map this property:
             for_object: row_drug
+
+
+.. _`advanced_yaml_mapping`:
+
+Advanced YAML mapping
+^^^^^^^^^^^^^^^^^^^^^
+
+The YAML module used by OntoWeaver allows avoiding repeting sections into
+the same file, with *anchors* and *aliases*.
+
+If your mapping needs the same parameter(s) in several places, you can
+anchor its first occurence, and then re-use it across the mapping with an
+alias. That way, an update is only needed in the first appearance of the
+parameter.
+
+For example:
+
+.. code:: yaml
+
+    row:
+        map:
+            column: id
+            to_subject: disease
+    transformers:
+        - split:
+            column: drugs
+            separator: &common_sep ';'  # <-- Anchor "common_sep".
+            to_object: drug
+            via_relation: treated_by
+        - split:
+            column: ref
+            separator: *common_sep  # <-- Alias to the value anchored by "&common_sep".
+            to_property: references
+            for_object: disease
+
+.. hint::
+
+    See the `Pyyaml documentation <https://pyyaml.org/wiki/PyYAMLDocumentation>`_
+    for details and more advanced features.
+    Most notably the `type casting section <https://pyyaml.org/wiki/PyYAMLDocumentation#yaml-tags-and-python-types>`_
 
 
 Keyword Synonyms

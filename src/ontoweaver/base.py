@@ -1,7 +1,9 @@
 """ Interfaces for OntoWeaver.
 """
-import logging
+import yaml
 import math
+import inspect
+import logging
 
 import types as pytypes
 import pandas as pd
@@ -13,7 +15,6 @@ from typing import TypeAlias
 from typing import Optional
 from enum import Enum, EnumMeta
 
-from . import base
 from . import errormanager
 from . import serialize
 from . import exceptions
@@ -109,7 +110,7 @@ class Element(metaclass = ABSTRACT):
                  id        : Optional[str] = None,
                  properties: Optional[dict[str,str]] = {},
                  label     : Optional[str] = None,
-                 serializer: Optional[serialize.Serializer] = serialize.All(),
+                 serializer: Optional[serialize.Serializer] = serialize.all(),
                  ):
         """Instantiate an element.
 
@@ -162,7 +163,7 @@ class Element(metaclass = ABSTRACT):
     @abstract
     def from_tuple(cls,
                    biocypher_tuple : tuple,
-                   serializer: Optional[serialize.Serializer] = serialize.All()
+                   serializer: Optional[serialize.Serializer] = serialize.all()
         ):
         # return cls(biocypher_tuple,serializer)
         raise NotImplementedError
@@ -208,7 +209,7 @@ class Node(Element):
                  id        : Optional[str] = None,
                  properties: Optional[dict[str,str]] = {},
                  label     : Optional[str] = None,  # Set from subclass name.
-                 serializer: Optional[serialize.Serializer] = serialize.node.All(),
+                 serializer: Optional[serialize.Serializer] = serialize.node_all(),
                  ):
         """Instantiate a Node.
 
@@ -232,7 +233,7 @@ class Node(Element):
     @classmethod
     def from_tuple(cls,
                    biocypher_tuple : tuple[str,str,dict[str,str]],
-                   serializer: Optional[serialize.Serializer] = serialize.node.All(),
+                   serializer: Optional[serialize.Serializer] = serialize.node_all(),
                    ):
         assert(len(biocypher_tuple) == 3)
         return cls(
@@ -274,7 +275,7 @@ class Edge(Element):
                  id_target : Optional[str] = None,
                  properties: Optional[dict[str,str]] = {},
                  label     : Optional[str] = None,  # Set from subclass name.
-                 serializer: Optional[serialize.Serializer] = serialize.edge.All(),
+                 serializer: Optional[serialize.Serializer] = serialize.edge_all(),
                  ):
         """Instantiate an Edge.
 
@@ -339,7 +340,7 @@ class Edge(Element):
     @classmethod
     def from_tuple(cls,
                    biocypher_tuple : tuple[str,str,str,str,dict[str,str]],
-                   serializer: Optional[serialize.Serializer] = serialize.edge.All()
+                   serializer: Optional[serialize.Serializer] = serialize.edge_all()
                    ):
         assert(len(biocypher_tuple) == 5)
         logger.debug(biocypher_tuple)
@@ -397,7 +398,7 @@ class GenericEdge(Edge):
                  id_target : Optional[str] = None,
                  properties: Optional[dict[str,str]] = {},
                  label     : Optional[str] = None,  # Set from subclass name.
-                 serializer: Optional[serialize.Serializer] = serialize.edge.All(),
+                 serializer: Optional[serialize.Serializer] = serialize.edge_all(),
                  ):
         """Instantiate an Edge.
 
