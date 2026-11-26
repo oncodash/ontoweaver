@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ...
 
 
+[v2.0.0] -- 2026-12-01
+----------------------
+
+### Added
+
+- Declarative fusion configuration! You can now declare a working fusion
+  engine as a simple YAML configuration file.
+- `per_type` now as a `default_key` parameter.
+- `from_transformer` can now take transformer classes as strings.
+
+### Changed
+
+- All fusion-related classes are renamed from CamelCase to snake_case.
+- The dictionary merger `Append` is renamed `as_sets`.
+- A deprecation warning is displayed when using old classes.
+- The `ontoweave` module separates the Biocypher object instantiation from `write`.
+- New module `register`, and deprecation of `transformer.register` in favor of `register.transformer`.
+- Simpler documentation for the fusion part, mention of YAML anchors and aliases.
+- `ontoweave` tests are now ran with shell.
+
+
 [v1.11.0] -- 2026-11-25
 -----------------------
 

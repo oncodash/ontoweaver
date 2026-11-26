@@ -8,12 +8,17 @@ separate mapping applied to separate input tables, then each will
 provide the same node, albeit with different properties.
 
 This is an issue, as BioCypher does not provide a way to fuse both nodes
-in a single one, while keeping all the properties. As of version 0.5, it
+in a single one, while keeping all the properties. As of version 0.17, it
 will use the last seen node, and discard the first one(s), effectively
 loosing information (albeit with a warning). With a raw Biocypher
-adapter, the only way to solve this problem is to implement a single
+"adapter", the only way to solve this problem is to implement a single
 adapter, which reconciliate the data before producing nodes, which makes
 the task difficult and the adapter code even harder to understand.
+
+OntoWeaver simplifies the process by allowing people to focus on source-specific
+mappings, and then providing a simple mean to fuse them into a single SKG.
+Just like with mapping, OntoWeaver provides a simple declarative configuration
+for implementing a fusion.
 
 
 Reconciliation (default behaviour)
@@ -21,15 +26,33 @@ Reconciliation (default behaviour)
 
 .. versionadded:: 1.3
 
+Properties reconciliation is the simplest of fusion problems: one merge nodes,
+but one does not want to loose any information stored in properties, even if
+they mismatch.
+
 OntoWeaver provides a way to solve the reconciliation problem with its
 *high-level information fusion* feature. The fusion features allow to
 reconciliate the nodes and edges produced by various *independent*
 adapters, by adding a final step on the aggregated list of nodes and
 edges.
 
+In some cases, the input data of a single source contains duplicates, or
+some properties are scattered across several tables. In such case, the fusion
+is also necessary.
+
+
+Using the ontoweave command
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Since *reconciliation* is the default fusion strategy, you do not have to do anything to enable it, it is active by default when you run at least one
+mapping.
+
+
+Using the library
+^^^^^^^^^^^^^^^^^
+
 The generic workflow is to first produce nodes and edges —as usual— then
-call the ``fusion.reconciliate`` function on the produced nodes and
-edges:
+call the ``fusion`` function on the produced nodes and edges:
 
 .. code-block:: python
 
@@ -42,12 +65,14 @@ edges:
    edges = adapter_A.edges + adapter_B.edges
 
    # Reconciliate:
-   fused_nodes, fused_edges = ontoweaver.fusion.reconciliate(nodes, edges, reconciliate_sep=";")
+   fused_nodes, fused_edges = ontoweaver.fusion.fusion(nodes, edges, reconciliate_sep=";")
 
    # Then you can pass those to biocypher.write_nodes and biocypher.write_edges...
 
+Example of reconciliation
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
-OntoWeaver provides the ``fusion.reconciliate`` function, that
+OntoWeaver provides the ``fusion`` function, that
 implements a sane default reconciliation of nodes. It merges nodes
 having the same identifier and the same type, taking care of not losing
 any property. When nodes have the same property field showing different
@@ -88,21 +113,20 @@ To do so, it is allows to manage two problems:
 1. How to detect that two elements are duplicates?
 2. How to fuse duplicated element in a single one?
 
-The first problem is handled by the ``Congregater`` interface, which needs to
-construct a dictionary associating a *key* with a list of duplicated elements.
-The *key* is a representation of the elements in the form of a string. If two
-elements have the same *key* then they are considered duplicates and put in the
-same list, and will be fused together in the second step.
+The first problem is handled by constructing a
+ dictionary associating a *key* with a list of duplicated elements.
+The *key* is a representation of the elements in the form of a string
+(a "serialization").
+If two elements have the same *key* then they are considered duplicates
+and put in the same list, and will be fused together in the second step.
 
 For the second problem, OntoWeaver provides three layers, depending on what one
-wants to fuse. For fusing:
+wants to fuse:
 
-1. a whole *list of duplicated elements*, use objects implementing the low-level
-   interface ``fusion.Fusioner``,
-2. two duplicated elements, use objects implementing the low-level interface
-   ``fuse.Fuser``,
+1. a whole *list of duplicated elements*,
+2. two duplicated elements,,
 3. two member variables (e.g. ID, label, properties, source or target) of two
-   duplicated elements, use the mid-level interface ``merge.Merger``.
+   duplicated elements.
 
 
 The simplest approach to fusion is to define how to:
@@ -115,7 +139,7 @@ The simplest approach to fusion is to define how to:
 
 
 Example of fusion problems
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. note::
 
@@ -149,24 +173,89 @@ OntoWeaver allows to find duplicates on the form with less information
     configuration. You just need to configure the fusion.
 
 
-Detecting duplicates
-~~~~~~~~~~~~~~~~~~~~
+Example of a fusion configuration
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-For step 1, OntoWeaver provides the ``serialize`` module, which allows to extract
+Similarly to the mapping configuration, a fusion configuration is a YAML file
+that declares the necessary steps, The default *reconciliation* strategy is
+declared as:
+
+.. code:: yaml
+
+    nodes:
+        find_duplicates: !serialize_nodes  # Serialize nodes to find duplicates.
+            key: !node_id  # Only the node ID is used to represent each node.
+        fusion: !pairwise  # Fuse nodes two by two, until all duplicates are fused into one node.
+            fuse: !node_attributes  # Fuse twwo nodes by merging their attributes.
+                merge_id: !use_key  # Use the serialized key as an ID (they should be the same, anyway).
+                merge_label: !ensure_identical  # Raise an error if labels (i.e. leaf type) are different.
+                merge_props: !as_sets  # Merge each propertes' values in a set of unique values.
+                    separator: ';'  # Separated by this character.
+    edges:
+        find_duplicates: !serialize_edges
+            key: !edge_source_target_label  # Edges ID meaning nothing, we consider its nodes IDs and its leaf type.
+        fusion: !pairwise
+            fuse: !edge_attributes
+                merge_id: !ordered_set
+                    separator: ';'
+                merge_label: !ensure_identical
+                merge_props: !as_sets
+                    separator: ';'
+                merge_source: !use_last  # Use the last encountered source ID (they're all the same anyway).
+                merge_target: !use_first # Use the first encountered target ID.
+
+
+The general form of a fusion configuration is:
+
+.. code:: yaml
+
+    clause: !<operator>  # Note the exclamation point.
+        parameter_name: parameter_value
+
+Note that the ``nodes`` and ``edges`` clauses are mandatory, as well as the
+``find_duplicates`` and ``fusion`` clauses underneath each of them.
+A minimal fusion configuration could look like:
+
+.. code:: yaml
+
+    nodes:
+        find_duplicates: !my_serializer  # Your own code, without parameter.
+        fusion: !fuse_a_whole_list  # Without parameter.
+    nodes:
+        find_duplicates: !my_serializer
+        fusion: !fuse_a_whole_list
+
+.. hint::
+
+    For advanced users, note that this uses `YAML tags <https://pyyaml.org/wiki/PyYAMLDocumentation#tags>`__
+    to implement automatic deserialization of the fusion engine objects.
+
+
+Find duplicates
+~~~~~~~~~~~~~~~
+
+Step 1 is defined attached to the ``find_duplicates`` clause.
+
+OntoWeaver provides "serializers", which allows to extract
 the part of a node (or an edge) that should be used when checking equality.
 
-To produce such a *key* from an element, OntoWeaver provides ``Serializer``.
-A serializer object takes the element as an input, and returns the string key
+To produce such a *key* from an element, OntoWeaver provides several serializers.
+A serializer takes the element as an input, and returns the string key
 representing it. For instance, it can return the concatenation of a node's ID
 and label, or the concatenation of an edge's source, target and the value of a
 specific property.
 
-For example, with 4 nodes all having the same label, using the ``IDLabel``
-serializer, the ``Node`` congregater will detect three duplicated nodes:
+.. note::
+
+    Finding duplicates by serializing the elements is what allows the algorithm
+    to be "fast". Since it stores elements in a dictionary, it has a worst-case
+    complexity of *O(n log n)*, but *O(1)* on average.
+
+For example, with 4 nodes all having the same label, using the ``id_label``
+serializer, OntoWeaver will detect three duplicated nodes:
 
 ::
 
-    nodes ==
     ⎡ ┌node1───────┐  ┌node2───────┐  ┌node3───────┐  ┌node4───────┐  ⎤
     ⎢ │   ID: BRCA2┼┐ │   ID: BRCA2┼┐ │   ID: BRCA2┼┐ │   ID: BRCA2┼┐ ⎥
     ⎢ │Label: gene ┼┤ │Label: gene ┼┤ │Label: prot ┼┤ │Label: gene ┼┤ ⎥
@@ -176,19 +265,16 @@ serializer, the ``Node`` congregater will detect three duplicated nodes:
     ⎢ │⎩  level: I⎭││ │⎩  level: I⎭││ │⎩  level:II⎭││ │⎩  level: I⎭││ ⎥
     ⎣ └────────────┘│ └────────────┘│ └────────────┘│ └────────────┘│ ⎦
                     │               │               │               │
-            >>> on_IDLabel = ontoweaver.serialize.IDLabel()         │
-            >>> for n in nodes:     │               │               │
-            >>>     on_IDLabel(n)   │               │               │
+                    │       !serialize_nodes        │               │
+                    │           key: !node_id_label │               │
                     │               │               │               │
                     ▼               ▼               ▼               ▼
        keys = ["BRCA2gene"  ,  "BRCA2gene"  ,  "BRCA2prot"  ,  "BRCA2gene"]
       └───┬────────────────────────────────────────────────────────────────┘
           │                          
-          │ >>> congregate = ontoweaver.congregate.Nodes(on_IDlabel)
-          │ >>> congregate(nodes)     
+          │ find_duplicates     
           │                          
           ▼                          
-    congregate.duplicates() ==
     ⎧             ⎡ ┌node1───────┐ ┌node2───────┐ ┌node4───────┐ ⎤ ⎫
     ⎪             ⎢ │   ID: BRCA2│ │   ID: BRCA2│ │   ID: BRCA2│ ⎥ ⎪
     ⎪             ⎢ │Label: gene │ │Label: gene │ │Label: gene │ ⎥ ⎪
@@ -207,38 +293,9 @@ serializer, the ``Node`` congregater will detect three duplicated nodes:
     ⎪             ⎢ │⎩  level:II⎭│ ⎥                               ⎪
     ⎩             ⎣ └────────────┘ ⎦                               ⎭
 
-For step 1, OntoWeaver provides the ``serialize`` module, which allows
-to extract the part of a node or an edge) that should be used when
-checking equality.
-
 A node being composed of an identifier, a type label, and a properties
-dictionary, the ``serialize`` module provides function objects
-reflecting the useful combinations of those components.
-
-Basic node serializers are:
-
-- ``ID`` (only the identifier),
-- ``IDLabel`` (the identifier and the type label),
-- ``All`` (the identifier, the type label, and the properties).
-
-Basic edges serializers are:
-
-- ``ID``,
-- ``IDLabel``,
-- ``SourceTarget`` (identifiers of the source and the target),
-- ``SourceTargetLabel``,
-- ``All``.
-
-The user can instantiate those function objects, and pass them to the
-``congregate`` module, to find which nodes are duplicates of each other.
-For example:
-
-.. code-block:: python
-
-   on_ID = serialize.ID() # Instantiation.
-   congregater = congregate.Nodes(on_ID) # Instantiation.
-   congregater(my_nodes) # Actual processing call.
-   # congregarter now holds a dictionary of duplicated nodes.
+dictionary, serializers
+reflect the useful combinations of those components.
 
 .. note::
 
@@ -251,9 +308,44 @@ For example:
     but then keep the element ID that provides the *most* information when
     fusing nodes.
 
+.. hint::
 
-IDWesternNameInitials
-^^^^^^^^^^^^^^^^^^^^^
+    Advanced user can instantiate those function objects, and pass them to the
+    ``congregate`` module, to find which nodes are duplicates of each other.
+    For example:
+
+    .. code-block:: python
+
+       on_ID = serialize.id() # Instantiation.
+       congregater = congregate.serialize_nodes(on_ID) # Instantiation.
+       congregater(my_nodes) # Actual processing call.
+       # congregater now holds a dictionary of duplicated nodes.
+
+.. versionchanged:: 2.0.0
+
+    All serializers were renamed from CamelCase to snake_case.
+
+
+Basic node serializers
+^^^^^^^^^^^^^^^^^^^^^^
+
+- ``node_id`` (only the identifier),
+- ``node_id_label`` (the identifier and the type label),
+- ``node_all`` (the identifier, the type label, and the properties).
+
+
+Basic edges serializers
+^^^^^^^^^^^^^^^^^^^^^^^
+
+- ``edge_id``,
+- ``edge_id_label``,
+- ``edge_source_target`` (identifiers of the source and the target nodes),
+- ``edge_source_target_label`` (nodes identifiers and the edge leaf type),
+- ``edge_all``.
+
+
+node_id_western_name_initials
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. versionadded:: 1.10.0
 
@@ -261,15 +353,22 @@ This serializer takes the canonical form of a western name
 (e.g. "Dreo, Johann") and transform it in a form with only the initials of the
 first name (e.g. "Dreo, J."), for use as the serialized key.
 
+Example of use:
+
+.. code:: yaml
+
+    find_duplicates: !serialize_nodes
+        key: !node_id_western_name_initials
+
 .. note::
 
-    Serialized keys are only seen by the congregater.
+    Serialized keys are only seen by the ``find_duplicate`` operator.
     What is actually used as a fused ID is managed by mergers
-    (see the next :ref:`Fusing duplicates` section).
+    (see the next :ref:`Fusion of duplicates` section).
 
 
-PerType
-^^^^^^^
+per_type
+^^^^^^^^
 
 .. versionadded:: 1.10.0
 
@@ -277,67 +376,83 @@ This serializer allows to apply different serializers on different element
 types.
 
 It takes a dictionary mapping the type label to an instance of a serializer.
-The special type label ``"*"`` applies to all types not having a specific
+The special key ``"*"`` applies to all types not having a specific
 serializer.
 
-For example:
+.. code:: yaml
 
-.. code:: python
-
-    on_short_name = ontoweaver.serialize.PerType({
-        "person": ontoweaver.serialize.node.IDWesternNameInitials(),
-        "*": ontoweaver.serialize.ID(),
-    })
-    nodes_congregater = ontoweaver.congregate.Nodes(on_short_name)
+    find_duplicates: !per_type
+        default_key: '*'
+        types:
+            person: !node_id_western_name_initials
+            '*': !node_id_label
 
 .. note::
 
-    Serialized keys are only seen by the congregater.
+    Serialized keys are only seen by the ``find_duplicates`` operator.
     What is actually used as a fused ID is managed by mergers
-    (see the next :ref:`Fusing duplicates` section).
+    (see the next :ref:`Fusion of duplicates` section).
 
-In our example, if you configure the fusion to use the ``UseLonger`` merger,
+In our example, if you configure the fusion to use the ``use_longer`` merger,
 then only the long name form will be used as an ID, even if the duplicate
 search was done on the short name.
 
+.. versionchanged:: 2.0.0
+    The first argument is renamed from "type_to_serializer" to "types".
+    The parameter ``default_key`` can be used to change the default ``"*"``
+    to anything else.
 
-FromTransformer
-^^^^^^^^^^^^^^^
+.. hint::
+
+    Advanced users can use the equivalent code:
+
+    .. code:: python
+
+        on_short_name = ontoweaver.serialize.per_type({
+            "person": ontoweaver.serialize.node.id_western_name_initials(),
+            "*": ontoweaver.serialize.node_id(),
+        })
+        nodes_congregater = ontoweaver.congregate.Nodes(on_short_name)
+
+
+from_transformer
+^^^^^^^^^^^^^^^^
 
 .. versionadded:: 1.10.0
+
+.. versionchanged:: 2.0.0
+
+    Accepts a string for its ``transformer_t`` parameter.
 
 This serializer allows to apply a mapping transformer
 (see section :ref:`Common Mapping`) for making a serialized key.
 
-To instantiate it, you need to pass the transformer class, followed by the
+
+To use it, you need to pass the transformer class, followed by the
 list of fields on which to apply the transformation, and then the parameters of
 the transformer.
 
-For example:
+For example, using the :ref:`replace` transformer:
 
-.. code:: python
+.. code:: yaml
 
-    without_dots = ontoweaver.serialize.PerType({
-        "diploma": ontoweaver.serialize.FromTransformer(
-            ontoweaver.transformer.replace,
-                fields = ["id"],  # id, label, properties, id_source or id_target
-                forbidden = r'\.',
-                substitute = '',
-        ),
-        "*": ontoweaver.serialize.ID(),
-    })
-    nodes_congregater = ontoweaver.congregate.Nodes(without_dots)
+    !from_transformer
+        transformer_t: replace  # No exclamation point!
+        fields: id  # Could be a list.
+        forbidden: '\.'
+        substitute: ''
+    '''
 
 This will serialize any element's ID (e.g. "Ph.D.") in a key that contains no
 dot (e.g. "PhD").
 
 .. note::
 
-    Serialized keys are only seen by the congregater.
+    Serialized keys are only seen by ``find_duplicates``.
     What is actually used as a fused ID is managed by mergers
-    (see the next :ref:`Fusing duplicates` section).
+    (see the next :ref:`Fusion of duplicates` section).
 
-In our example, if you configure the fusion to use the ``UseLonger`` merger,
+In our example, if you configure the fusion to use the ``use_longer`` merger,
 then only the long diploma form ("Ph.D.") will be used as an ID, even if the
 duplicate search was done on the short version.
 
@@ -350,118 +465,45 @@ Available fields are:
 - ``properties``.
 
 
-Fusing duplicates
-~~~~~~~~~~~~~~~~~
+.. hint::
 
-For steps 2 to 4, OntoWeaver provides the ``merge`` module, which
-provides ways to merge two nodes’ components into a single one. It is
-separated into two submodules, depending on the type of the component:
+    Advanced users can instantiate the object by passing directly a transformer
+    class:
 
-- ``string`` for components that are strings (i.e. identifier and type
-  label),
-- ``dictry`` for components that are dictionaries (i.e. properties).
+    .. code:: python
 
-The ``string`` submodule provides:
-
-- ``Function``: this is a generic merger that you instantiate by passing a
-  function that takes two argument and returns a result. This way, you can use
-  any existing binary function (i.e. that takes two argument and returns a
-  single result) as a merger. Optionally, it can be instanciated with an additional
-  unary function (i.e. that takes one argument and returns a single result), that
-  is applied before the binary function, on both arguments of the merger call.
-- ``UseKey``: replace the identifier with the serialization used at the
-  congregation step,
-- ``UseFirst``/``UseLast``: replace the type label with the first/last
-  one seen,
-- ``UseLonger`` (or ``UseShorter``): use the longer (or the shorter) string
-  (added in version 1.10.0).
-- ``EnsureIdentical``: if two nodes’ components are not equal, raise an
-  error,
-- ``OrderedSet``: aggregate all the components of all the seen nodes
-  into a single, lexicographically ordered list (joined by a
-  user-defined separator).
-- ``SpecificType``: looks for the type that brings a more precise information.
-  It sets the value to the most generic common *subtype*
-  (among the two given elements) in the taxonomy hierarchy.
-  This is really only useful for merging labels.
-- ``GenericType``: looks for the type that brings a more generic information.
-  sets the value to the most specific common *supertype*
-  (among the two given elements) in the taxonomy hierarchy.
-  This is really only useful for merging labels.
-
-The ``SpecificType`` and ``GenericType`` mergers may be tricky to grasp.
-The diagram below is an example, showing two fusions of two pairs of nodes,
-coming from different sources. The nodes have different types (labels),
-from the same taxonomy tree.
-
-::
- 
-       Taxonomy                Graph nodes     Fusion operators  Merged labels
-    ┌──────┴────────┐        ┌──────┴───────┐   ┌──────┴─────┐   ┌─────┴────┐
-      root
-      └ feature
-        └ alteration ┄┄label┄ (Node {src:1}) ⎫
-          ├ mutation                         ⎬┄┄ SpecificType ┄┄⏵ SNP
-          │ └ SNP ┄┄┄┄┄label┄ (Node {src:2}) ⎭⎫
-          │                                   ⎬┄ GenericType ┄┄┄⏵ alteration
-          └ CNV ┄┄┄┄┄┄┄label┄ (Node {src:3})  ⎭
-            └ CNA
-
-If the two merged elements have incompatible types, both mergers will
-raise an error.
+        without_dots = ontoweaver.serialize.per_type({
+            "diploma": ontoweaver.serialize.from_transformer(
+                ontoweaver.transformer.replace,
+                    fields = ["id"],  # id, label, properties, id_source or id_target
+                    forbidden = r'\.',
+                    substitute = '',
+            ),
+            "*": ontoweaver.serialize.node_id(),
+        })
+        nodes_congregater = ontoweaver.congregate.Nodes(without_dots)
 
 
-The ``dictry`` submodule provides:
+Fusion of duplicates
+~~~~~~~~~~~~~~~~~~~~
 
-- ``PerProperty``: merge properties one by one, each with a different merger.
-  This is somehow a "meta-merger", that encapsulates string mergers and apply
-  them on the dictionary of properties. To be instantiated, it needs a
-  dictionary mapping the name of each properties toward an instance of a
-  StringMerger.
-- ``Append``: merge all seen dictionaries in a single one, and aggregate
-  all the unique values of all the duplicated fields into a single
-  string (joined by a user-defined separator). The items in the string are not
-  sorted.
+Pairwise fusion
+^^^^^^^^^^^^^^^
 
-  .. note::
+Once the element duplicates are sorted out, each list of duplicates must be
+reduced to a single item. To do so, OntoWeaver provides a ``pairwise`` reduction
+algorithm, that merge elements two by two.
 
-    The default separator is set to ``reconciliate_sep = "|"``.
-
-    .. versionchanged:: 1.10.4
-
-        If the separator is set to ``None`` or an empty string, the ``Append``
-        merger will not join a string, but let the list of values pass as a Python list.
-        This may lead to undefined behavior (depending on your fusion engine)
-        but may also be useful if you have some very specific fusion problems.
-
-
-For example, to fuse “congregated” nodes, one can do:
-
-.. code-block:: python
-
-       # How to merge two components:
-       use_first  = merge.string.UseFirst() # Instantiation.
-       identicals = merge.string.EnsureIdentical()
-       in_lists   = merge.dictry.Append(reconciliate_sep)
-
-       # Assemble those function objects in an object that knows
-       # how to apply them member by member:
-       fuser = fuse.Members(base.Node,
-               merge_ID    = use_first,  # How to merge two identifiers.
-               merge_label = identicals, # How to merge two type labels.
-               merge_prop  = in_lists,   # How to merge two properties dictionaries.
-           )
-
-       # Apply a "reduce" step (browsing pairs of nodes, until exhaustion):
-       fusioner = Reduce(fuser) # Instantiation.
-       fusioned_nodes = fusioner(congregater) # Call on the previously found duplicates.
+This allow parallel algorithms as well as an easy definition of how to merge two
+elements. The only constraint is that the fusion of two elements should be
+indenpendent of what's inside the other elements.
 
 For example, the three duplicated nodes shown in the previous section would be
 merged into a single node in two steps:
 
 ::
 
-    congregate.duplicates() ==
+    duplicates:
     ⎧             ⎡ ┌node1───────┐ ┌node2───────┐ ┌node4───────┐ ⎤ ⎫
     ⎪             ⎢ │   ID: BRCA2│ │   ID: BRCA2│ │   ID: BRCA2│ ⎥ ⎪
     ⎪             ⎢ │Label: gene │ │Label: gene │ │Label: gene │ ⎥ ⎪
@@ -472,85 +514,299 @@ merged into a single node in two steps:
     ⎩             ⎣ └────────────┘ └────────────┘ └────────────┘ ⎦ ⎭
                            ▲              ▲              │
                            │              └──────────────┘
-                           │              FIRST Reduce step:
+                           │              FIRST pairwise step:
                            │              merge node2 and node3 into node2.
                            │              │
                            └──────────────┘
-                         SECOND Reduce step:
+                         SECOND pairwise step:
                          merge node1 and node2,
                          one now have a single node.
 
-Each ``Reduce`` step would consists in calling ``Members`` mergers on each variable
-members, for example, for the second step:
+To fuse two elements, OntoWeaver's main strategy is to fuse each of their
+attributes separately. This again allows for a *very* simple strategy definition,
+since attributes are either strings (IDs or label) or dictionaries (properties).
+
+Each ``pairwise`` step would consists in calling mergers on each attribute pairs,
+for example, for the second step (of the diagram above):
 
 ::
 
-    fuse.Members.merge \
-      ⎛            ┌node1───────┐ ┌node2─────────┐ ⎞                     ┌node────────────┐
-      ⎜            │   ID: BRCA2│ │   ID: BRCA2  │ ⎟ ──────UseFirst─────▶│   ID: BRCA2    │
-      ⎜┌key──────┐ │Label: gene │ │Label: gene   │ ⎟ ──EnsureIdenticals─▶│Label: gene     │
-      ⎜│BRCA2gene│,│Props:      │,│Props:        │ ⎟ ───────Append──────▶│Props:          │
-      ⎜└─────────┘ │⎧ source: A⎫│ │⎧ source: B  ⎫│ ⎟   ┄┄┄┄{A}+{B}┄┄┄┄▷  │⎧ source: A,B  ⎫│
-      ⎜            │⎨version: 1⎬│ │⎨version: 2,3⎬│ ⎟   ┄┄┄┄{1}+{2,3}┄┄▷  │⎨version: 1,2,3⎬│
-      ⎜            │⎩  level: I⎭│ │⎩  level: I  ⎭│ ⎟   ┄┄┄┄{I}+{I}┄┄┄┄▷  │⎩  level: I    ⎭│
-      ⎝            └────────────┘ └──────────────┘ ⎠                     └────────────────┘
+    ⎛            ┌node1───────┐ ┌node2─────────┐ ⎞                      ┌node────────────┐
+    ⎜            │   ID: BRCA2│ │   ID: BRCA2  │ ⎟ ──────use_first─────▶│   ID: BRCA2    │
+    ⎜┌key──────┐ │Label: gene │ │Label: gene   │ ⎟ ──ensure_identicals─▶│Label: gene     │
+    ⎜│BRCA2gene│,│Props:      │,│Props:        │ ⎟ ───────as_sets──────▶│Props:          │
+    ⎜└─────────┘ │⎧ source: A⎫│ │⎧ source: B  ⎫│ ⎟   ┄┄┄┄{A}+{B}┄┄┄┄┄▷  │⎧ source: A,B  ⎫│
+    ⎜            │⎨version: 1⎬│ │⎨version: 2,3⎬│ ⎟   ┄┄┄┄{1}+{2,3}┄┄┄▷  │⎨version: 1,2,3⎬│
+    ⎜            │⎩  level: I⎭│ │⎩  level: I  ⎭│ ⎟   ┄┄┄┄{I}+{I}┄┄┄┄┄▷  │⎩  level: I    ⎭│
+    ⎝            └────────────┘ └──────────────┘ ⎠                      └────────────────┘
+
+To use this fusion strategy, the configuration is:
+
+.. code:: yaml
+
+    nodes:
+        find_duplicates: !serialize_nodes
+            key: !node_id
+        fusion: !pairwise  # Reduce the duplicates list by merging nodes two by two.
+            fuse: !node_attributes  # Merge two nodes by merging their attributes separately.
+                merge_id: !use_first
+                merge_label: !ensure_identical
+                merge_props: !as_sets
 
 
-Fusing properties separately
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OntoWeaver provides several "mergers", for merging two nodes’ components into
+a single one.
+
+
+.. hint::
+
+    Advanced users can use the corresponding code:
+
+    .. code-block:: python
+
+           # How to merge two components:
+           use_first  = merge.string.use_first() # Instantiation.
+           identicals = merge.string.ensure_identical()
+           in_lists   = merge.dictry.append(reconciliate_sep)
+
+           # Assemble those function objects in an object that knows
+           # how to apply them member by member:
+           fuser = fuse.Nodes(
+                   merge_ID    = use_first,  # How to merge two identifiers.
+                   merge_label = identicals, # How to merge two type labels.
+                   merge_prop  = in_lists,   # How to merge two properties dictionaries.
+               )
+
+           # Apply a "reduce" step (browsing pairs of nodes, until exhaustion):
+           fusioner = pairwise(fuser) # Instantiation.
+           fusioned_nodes = fusioner(congregater) # Call on the previously found duplicates.
+
+
+Basic string mergers
+^^^^^^^^^^^^^^^^^^^^
+
+Mergers can be used for attributes that are strings:
+
+- the element identifier (passed onto the ``merge_id`` parameter of
+  ``fuse: !<nodes/edges>_attributes``),
+- edges' source and target identifiers (``merge_source`` and ``merge_target``),
+- label (leaf type of the element, ``merge_label``),
+
+Basic mergers are:
+
+- ``use_key``: replace the identifier with the serialization key used at the
+  ``find_duplicates`` step,
+- ``use_first``/``use_last``: replace the type label with the first/last
+  one seen,
+- ``use_longer`` (or ``use_shorter``): use the longer (or the shorter) string
+  seen (added in version 1.10.0).
+- ``ensure_identical``: if two nodes’ components are not equal, raise an
+  error,
+- ``ordered_sets``: aggregate all the components of all the seen nodes
+  into a single, lexicographically ordered list (joined by a
+  user-defined ``separator``).
+
+For example:
+
+.. code:: yaml
+
+    edges:
+        find_duplicates: !serialize_edges
+            key: !edge_source_target_label
+        fusion: !pairwise
+            fuse: !edge_attributes
+                merge_id: !ordered_set
+                    separator: ";"
+                merge_label: !ensure_identical
+                merge_source: !use_first
+                merge_target: !use_last
+                merge_props: !as_sets  # See section "Basic dictionary mergers"
+
+
+Types mergers
+^^^^^^^^^^^^^
+
+Two string mergers allow to merge the *labels* of two elements (when using 
+``merge_label``), based on whether they are higher or lower in the type
+hierarchy of the taxonomy of the ontology:
+
+- ``specific_type``: selects the type that brings a *more precise* information.
+  It sets the value to the most generic common *subtype*
+  (among the two given elements) *in the taxonomy hierarchy*.
+- ``generic_type``: selects the type that brings a *more generic* information.
+  sets the value to the most specific common *supertype*
+  (among the two given elements) *in the taxonomy hierarchy*.
+
+The ``specific_type`` and ``generic_type`` mergers may be tricky to grasp.
+The diagram below is an example, showing two fusions of two pairs of nodes,
+coming from different sources. The nodes have different labels,
+from the same taxonomy tree.
+
+::
+ 
+       Taxonomy                Graph nodes     Fusion operators  Merged labels
+    ┌──────┴────────┐        ┌──────┴───────┐   ┌──────┴─────┐   ┌─────┴────┐
+      root
+      └ feature
+        └ alteration ┄┄label┄ (Node {src:1}) ⎫
+          ├ mutation                         ⎬┄┄ specific_type ┄┄⏵ SNP
+          │ └ SNP ┄┄┄┄┄label┄ (Node {src:2}) ⎭⎫
+          │                                   ⎬┄ generic_type ┄┄┄⏵ alteration
+          └ CNV ┄┄┄┄┄┄┄label┄ (Node {src:3})  ⎭
+            └ CNA
+
+Note how, in this example, ``generic_type`` can output a type label that's
+neither of the type labels of the input nodes, but the common supertype,
+higher in the hierarchy.
+
+.. note:: 
+
+    If the two merged elements have *incompatible* types, both mergers will
+    raise an error.
+
+.. hint::
+
+    Advanced users using the library should note that those mergers are registered
+    for use through a YAML configuration by the ``fusion.Engine`` only when
+    the BioCypher's ontology is passed to it. 
+
+
+``function`` string merger
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+ this is a generic merger that you instantiate by passing a
+  function that takes two argument and returns a result. This way, you can use
+  any existing binary function (i.e. that takes two argument and returns a
+  single result) as a merger. Optionally, it can be instanciated with an additional
+  unary function (i.e. that takes one argument and returns a single result), that
+  is applied before the binary function, on both arguments of the merger call.
+
+
+Basic dictionary mergers
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Those mergers can be used on the properties dictionary
+(with the ``merge_propos`` parameter).
+
+Basic dictionary mergers:
+
+- ``as_sets``: merge all seen dictionaries in a single one, and aggregate
+  all the unique values of all the duplicated fields into a single
+  string (joined by a user-defined separator). The items in the string are not
+  sorted.
+
+  This merger operates on the whole dictionary of the properties.
+  If you want to apply atomic string mergers to each property, separately,
+  so that each property value pair is merged differently, see
+  :ref:`per_property`.
+
+  .. note::
+
+    The default separator is set to ``separator = "|"``.
+
+    .. versionchanged:: 1.10.4
+
+        If the separator is set to ``None`` or an empty string, the ``as_sets``
+        merger will not join a string, but let the list of values pass as a Python list.
+        This may lead to undefined behavior (depending on your fusion engine)
+        but may also be useful if you have some very specific fusion problems.
+
+
+.. _per_property:
+
+Merging properties with ``per_property``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. versionadded:: 1.8.0
 
 .. versionchanged:: 1.10.4
     Allows to pass a default merger.
 
-Using the ``merge.dictry.PerProperty`` merger, you can apply different mergers
-
-to different properties.
-
-While the ``Append`` merger operates on the whole dictionary of the properties,
-you may want to apply atomic string mergers to each property, separately.
-Thus, each property value pair is merged differently.
-
-To do so, the ``PerProperty`` merger needs to be instantiated with a dictionary
-mapping the property name to the corresponding merger.
+``per_property`` merges properties one by one, each with a different merger.
+This is somehow a "meta-merger", that encapsulates string mergers and apply
+them on the dictionary of properties. To be instantiated, it needs a
+dictionary mapping the name of each properties toward an instance of a
+StringMerger.
 
 For example:
 
-.. code:: python
+.. code:: yaml
 
-    props_merger = merge.dictry.PerProperty({
-        "source": merge.string.OrderedSet(),
-        "version": merge.string.UseFirst(),
-        "level": merge.string.UseLast(),
-        "*": merge.string.OrderedSet(),  # Default for unspecified properties.
-    })
-
-    # You can then pass it as a property merger:
-    node_fuser = fuse.Members(base.Node,
-        merge_ID    = whatever,
-        merge_label = something,
-        merge_prop  = props_merger  # <-- here.
-    )
+    nodes:
+        find_duplicates: !serialize_nodes
+            key: !node_all
+        fusion: !pairwise
+            fuse: !node_attributes
+                merge_id: !use_first
+                merge_label: !ordered_set
+                merge_props: !per_property  # <-- per_property
+                    default_key: '*'  # Change the default key, applied to all non-listed property names..
+                    properties:
+                        source: !ordered_set  # "source" property.
+                            separator: ';'  # Parameter for `ordered_set`.
+                        ref: !use_last  # "ref" property.
+                        '*': !ordered_set  # Default merging strategy.
+                            separator: ';'
 
 The default merger is indicated by the key ``"*"``, this default key can be
-changed at instantiation:
+changed with the parameter ``default_key``, as shown above.
 
-.. code:: python
+The following diagram explains what ``per_property`` does:
 
-    props_merger = merge.dictry.PerProperty(
-        default_key = "default",
-        {
-            "default": merge.string.OrderedSet(),
-        }
-    )
+::
 
-Fusing with any bynary functions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      ⎛            ┌node1───────┐ ┌node2─────────┐ ⎞                         ┌node────────────┐
+      ⎜            │   ID: BRCA2│ │   ID: BRCA2  │ ⎟ ────────use_first──────▶│   ID: BRCA2    │
+      ⎜┌key──────┐ │Label: gene │ │Label: gene   │ ⎟ ───ensure_identicals───▶│Label: gene     │
+      ⎜│BRCA2gene│,│Props:      │,│Props:        │ ⎟ ──────per_property─────▶│Props:          │
+      ⎜└─────────┘ │⎧ source: A⎫│ │⎧ source: B  ⎫│ ⎟   ┄┄┄┄ordered_set┄┄┄┄▷  │⎧ source: A,B  ⎫│
+      ⎜            │⎨version: 1⎬│ │⎨version: 3  ⎬│ ⎟   ┄┄┄┄┄use_first┄┄┄┄┄▷  │⎨version: 1    ⎬│
+      ⎜            │⎩  level: I⎭│ │⎩  level: II ⎭│ ⎟   ┄┄┄┄┄use_last┄┄┄┄┄┄▷  │⎩  level: II   ⎭│
+      ⎝            └────────────┘ └──────────────┘ ⎠                         └────────────────┘
+
+.. hint::
+
+    Advanced users can use the following code:
+
+    .. code:: python
+
+        props_merger = merge.dictry.per_property({
+            "source": merge.string.OrderedSet(),
+            "version": merge.string.UseFirst(),
+            "level": merge.string.UseLast(),
+            "*": merge.string.OrderedSet(),  # Default for unspecified properties.
+        })
+
+        # You can then pass it as a property merger:
+        node_fuser = fuse.Members(base.Node,
+            merge_ID    = whatever,
+            merge_label = something,
+            merge_prop  = props_merger  # <-- here.
+        )
+
+    To change the default key, pass an explicit dictionary:
+
+    .. code:: python
+
+        props_merger = merge.dictry.per_property(
+            default_key = "default",
+            {
+                "default": merge.string.OrderedSet(),
+            }
+        )
+
+
+Merging with any binary functions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. versionadded:: 1.8.0
 
-The ``string.Function`` merger allows to use any Python function to perform the
+.. warning::
+
+    This merger is not available in YAML fusion configuration.
+    To use it, you need to instantiate your fusion engine with library code.
+
+The ``string.function`` merger allows to use any Python function to perform the
 merge between two string values.
 
 That is, any function taking two strings and returning a single one can be used
@@ -560,7 +816,7 @@ For instance, in order to apply Python's ``max`` function, you would do:
 
 .. code::
 
-    my_max = ontoweaver.merge.string.Function(max)
+    my_max = ontoweaver.merge.string.function(max)
     # And pass my_max to the fusion engine.
 
     # This equivalent to instantiating the following class:
@@ -578,7 +834,7 @@ For instance, in order to apply Python's ``max`` function, you would do:
     in alphabetical order.
 
 If you need to convert the property values to something else before calling the
-binary function, ``Function`` allows a second parameter that is a unary function,
+binary function, ``function`` allows a second parameter that is a unary function,
 that will be called before the binary one.
 
 That way, to select the max of the two property values interpreted as integers,
@@ -586,41 +842,94 @@ you would do:
 
 .. code::
 
-    my_max = ontoweaver.merge.string.Function(max, int)
+    my_max = ontoweaver.merge.string.function(max, int)
 
     # This equivalent to instantiating the following class:
     class MyMax(ontoweaver.merge.string.StringMerger):
         def merge(self, key, lhs, rhs):
             self.set( max( int(lhs), int(rhs) ) )
 
-A merger instantiated with ``Function`` can be used just as any other merger.
+A merger instantiated with ``function`` can be used just as any other merger.
 For instance, in order to generate the following example:
 
 ::
 
-    fuse.Members.merge \
       ⎛            ┌node1───────┐ ┌node2─────────┐ ⎞                         ┌node────────────┐
-      ⎜            │   ID: BRCA2│ │   ID: BRCA2  │ ⎟ ────────UseFirst───────▶│   ID: BRCA2    │
-      ⎜┌key──────┐ │Label: gene │ │Label: gene   │ ⎟ ────EnsureIdenticals───▶│Label: gene     │
-      ⎜│BRCA2gene│,│Props:      │,│Props:        │ ⎟ ──────PerProperty──────▶│Props:          │
-      ⎜└─────────┘ │⎧ source: A⎫│ │⎧ source: B  ⎫│ ⎟   ┄┄┄┄OrderedSet┄┄┄┄┄▷  │⎧ source: A,B  ⎫│
-      ⎜            │⎨version: 1⎬│ │⎨version: 3  ⎬│ ⎟   ┄Function(max,int)┄▷  │⎨version: 3    ⎬│
-      ⎜            │⎩  level: I⎭│ │⎩  level: II ⎭│ ⎟   ┄┄┄Function(max)┄┄┄▷  │⎩  level: II   ⎭│
+      ⎜            │   ID: BRCA2│ │   ID: BRCA2  │ ⎟ ────────use_first──────▶│   ID: BRCA2    │
+      ⎜┌key──────┐ │Label: gene │ │Label: gene   │ ⎟ ───ensure_identicals───▶│Label: gene     │
+      ⎜│BRCA2gene│,│Props:      │,│Props:        │ ⎟ ──────per_property─────▶│Props:          │
+      ⎜└─────────┘ │⎧ source: A⎫│ │⎧ source: B  ⎫│ ⎟   ┄┄┄┄ordered_set┄┄┄┄▷  │⎧ source: A,B  ⎫│
+      ⎜            │⎨version: 1⎬│ │⎨version: 3  ⎬│ ⎟   ┄function(max,int)┄▷  │⎨version: 3    ⎬│
+      ⎜            │⎩  level: I⎭│ │⎩  level: II ⎭│ ⎟   ┄┄┄function(max)┄┄┄▷  │⎩  level: II   ⎭│
       ⎝            └────────────┘ └──────────────┘ ⎠                         └────────────────┘
 
 You would need to define a merger for the properties as follow:
 
 .. code:: python
 
-    props_merger = PerProperty({
+    props_merger = per_property({
         "source": OrderedSet(),
-        "version": Function(max, int),
-        "level": Function(max)
+        "version": function(max, int),
+        "level": function(max)
     })
 
 
+
+Advanced fusion management
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
+Advanced YAML for fusion
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+As recalled in section :ref:`advanced_yaml_mapping`, YAML allows the use of
+anchors and aliases to avoid repetition in your configuration file.
+
+Note that this allows capturing whole sections, which can be handy with
+``per_property`` or ``per_type`` if you have many common values:
+
+.. code:: yaml
+
+    nodes:
+        find_duplicates: !serialize_nodes
+            key: !node_all
+        fusion: !pairwise
+            fuse: !node_attributes
+                merge_id: !use_first
+                merge_label: !ordered_set
+                merge_props: !per_property
+                    default_key: '%'
+                    properties: &common_pmergers  # <-- Anchor all the parameters below.
+                        escat: !ordered_set
+                        ref: !ordered_set
+                            separator: &common_sep ';'  # <-- Anchor a single parameter value.
+                        '%': !ordered_set
+                            separator: *common_sep  # <-- Insert the value.
+    edges:
+        find_duplicates: !serialize_edges
+            key: !edge_source_target_label
+        fusion: !pairwise
+            fuse: !edge_attributes
+                merge_id: !ordered_set
+                    separator: *common_sep  # <-- Aliases can point to anywhere else.
+                merge_label: !ensure_identical
+                merge_props: !per_property
+                    default_key: '%'
+                    properties:
+                        <<: *common_pmergers  # <-- Insert the captured parameters section.
+                merge_source: !use_first
+                merge_target: !use_last
+
+
 Remaping edges
-~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^
+
+.. hint::
+
+    This step is largely compatible for any classical fusion configuration.
+    It is called by default after any node fusion provided with OntoWeaver.
+
+    You only need to call it if you code your own fusion engine.
 
 Once this fusion step is done, is it possible that the edges that were
 defined by the initial adapters refer to node IDs that do not exist
@@ -668,8 +977,8 @@ classes, they need to be converted back to Biocypher’s tuples:
        return [n.as_tuple() for n in fusioned_nodes], [e.as_tuple() for e in fusioned_edges]
 
 
-Low-level Interfaces
-~~~~~~~~~~~~~~~~~~~~
+Low-level Library Interfaces
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Each of the steps mentioned in the previous section involves a functor
 class that implements a step of the fusion process. Users may provide

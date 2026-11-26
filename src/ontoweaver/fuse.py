@@ -1,7 +1,7 @@
 """ Module for fusing two elements.
 """
+import yaml
 import logging
-from abc import ABCMeta, abstractmethod
 
 from . import base
 from . import merge
@@ -18,9 +18,10 @@ class Fuser(merge.Merger):
     the related edges, processed later by another Fuser.
     """
 
-    def __init__(self, cls, raise_errors = True, delayed_print_limit = 20):
+    def __init__(self, cls, **kwargs): # TODO error_manager = errormanager.default
         logger.debug(f"Instantiante {type(self).__name__} for class {cls.__name__}:")
-        super().__init__(raise_errors, delayed_print_limit)
+        super().__init__(**kwargs) # FIXME when deprecated, remove kwargs for error_manager
+
         self.merged = {}
         self.cls = cls
         self.ID_mapping = {}
@@ -43,16 +44,11 @@ class Members(Fuser):
 
     class Mergers:
         def __init__(self,
-             merge_ID    = merge.string.UseKey(),
-             merge_label = merge.string.UseKey(),
-             merge_prop  = merge.dictry.Append(),
-             merge_source= merge.string.OrderedSet(),
-             merge_target= merge.string.OrderedSet()
-             # merge_ID    : merge.string.StringMerger = merge.string.UseKey(),
-             # merge_label : merge.string.StringMerger = merge.string.UseKey(),
-             # merge_prop  : merge.dictry.DictryMerger = merge.dictry.Append(),
-             # merge_source: merge.string.StringMerger = merge.string.OrderedSet(),
-             # merge_target: merge.string.StringMerger = merge.string.OrderedSet()
+             merge_ID    = merge.string.use_key(),
+             merge_label = merge.string.use_key(),
+             merge_prop  = merge.dictry.as_sets(),
+             merge_source= merge.string.ordered_set(),
+             merge_target= merge.string.ordered_set()
         ):
             self.ID = merge_ID
             self.label = merge_label
@@ -61,18 +57,13 @@ class Members(Fuser):
             self.target = merge_target
 
     def __init__(self,
-                 cls,
-                 merge_ID    = merge.string.UseKey(),
-                 merge_label = merge.string.UseKey(),
-                 merge_prop  = merge.dictry.Append(),
-                 merge_source= merge.string.OrderedSet(),
-                 merge_target= merge.string.OrderedSet()
-                 # merge_ID    : merge.string.StringMerger = merge.string.UseKey(),
-                 # merge_label : merge.string.StringMerger = merge.string.UseKey(),
-                 # merge_prop  : merge.dictry.DictryMerger = merge.dictry.Append(),
-                 # merge_source: merge.string.StringMerger = merge.string.OrderedSet(),
-                 # merge_target: merge.string.StringMerger = merge.string.OrderedSet()
-                 ):
+        cls,
+        merge_ID    = merge.string.use_key(),
+        merge_label = merge.string.use_key(),
+        merge_prop  = merge.dictry.as_sets(),
+        merge_source= merge.string.ordered_set(),
+        merge_target= merge.string.ordered_set()
+    ):
         """Constructor.
 
         Takes the class to merge and a merger for each member variable
@@ -169,4 +160,58 @@ class Members(Fuser):
             self.members["id_target"] = self.merged.target.get()
 
         return self.cls(**(self.members))
+
+
+class edge_attributes(Members):
+    """A Fuser that merges base.Edge, members by members,
+    by calling the given sub-Mergers for each members.
+
+    By definition, a merge performed with this class cannot implement
+    a processing that depends on the values of other member variables.
+    Each merging of member variables is independant.
+
+    For instance, if the fusion that you want to implement decides
+    how to merge types based on properties, you will need to implement
+    your own subclass of Fuser.
+    """
+    def __init__(self,
+        merge_id    = merge.string.use_key(),
+        merge_label = merge.string.use_key(),
+        merge_props = merge.dictry.as_sets(),
+        merge_source= merge.string.ordered_set(),
+        merge_target= merge.string.ordered_set()
+    ):
+        super().__init__(base.GenericEdge, merge_id, merge_label, merge_props, merge_source, merge_target)
+
+class edge:
+    class Members(edge_attributes):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.edge.{self.__class__.__name__}` is deprecated, use `{__name__}.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
+
+
+class node_attributes(Members):
+    """A Fuser that merges base.Node, members by members,
+    by calling the given sub-Mergers for each members.
+
+    By definition, a merge performed with this class cannot implement
+    a processing that depends on the values of other member variables.
+    Each merging of member variables is independant.
+
+    For instance, if the fusion that you want to implement decides
+    how to merge types based on properties, you will need to implement
+    your own subclass of Fuser.
+    """
+    def __init__(self,
+        merge_id    = merge.string.use_key(),
+        merge_label = merge.string.use_key(),
+        merge_props = merge.dictry.as_sets(),
+    ):
+        super().__init__(base.Node, merge_id, merge_label, merge_props)
+
+class node:
+    class Members(node_attributes):
+        def __init__(self, *args, **kwargs):
+            logger.warning(f"Class `{__name__}.node.{self.__class__.__name__}` is deprecated, use `{__name__}.{self.__class__.__bases__[0].__name__}` instead.")
+            super().__init__(*args, **kwargs)
 

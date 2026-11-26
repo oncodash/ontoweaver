@@ -54,6 +54,7 @@ from . import ontoweave
 from . import owl_to_biocypher
 from . import biocypher_to_owl
 from . import transformer
+from . import register
 
 logger = logging.getLogger("ontoweaver")
 
@@ -422,7 +423,12 @@ def weave(biocypher_config_path, schema_path, filename_to_mapping, parallel_mapp
         snodes = fnodes
         sedges = fedges
 
-    import_file = write(snodes, sedges, biocypher_config_path, schema_path, raise_errors)
+    bc = biocypher.BioCypher(
+        biocypher_config_path = biocypher_config_path,
+        schema_config_path = schema_path
+    )
+
+    import_file = write(snodes, sedges, bc, raise_errors)
 
     return import_file
 
@@ -721,6 +727,8 @@ def reconciliate(nodes: list[Tuple], edges: list[Tuple], reconciliate_sep: str =
     Returns:
         str: The path to the import file.
     """
+    logger.warning(f"`ontoweaver.reconciliate` is deprecated, use `ontoweaver.fusion.fusion` instead.")
+
     assert all(isinstance(n, tuple) for n in nodes), "I can only reconciliate BioCypher's tuples, maybe you forgot to call `ontoweaver.ow2bc`?"
     assert all(len(n) == 3 for n in nodes), "This does not seem to be BioCypher's tuples"
 
@@ -728,13 +736,13 @@ def reconciliate(nodes: list[Tuple], edges: list[Tuple], reconciliate_sep: str =
     assert all(len(e) == 5 for e in edges), "This does not seem to be BioCypher's tuples"
 
     logger.info("Fuse duplicated nodes and edges...")
-    fnodes, fedges = fusion.reconciliate(nodes, edges, reconciliate_sep = reconciliate_sep, raise_errors = raise_errors, progress_bar = progress_bar)
+    fnodes, fedges = fusion.fusion(nodes, edges, reconciliate_sep = reconciliate_sep, raise_errors = raise_errors, progress_bar = progress_bar)
     logger.debug(f"OK, {len(fnodes)} nodes and {len(fedges)} edges after fusion")
 
     return fnodes,fedges
 
 
-def write(nodes: list[Tuple], edges: list[Tuple], biocypher_config_path: str, schema_path: str, raise_errors = True) -> str:
+def write(nodes: list[tuple], edges: list[tuple], bc = None, biocypher_config_path: str = None, schema_path: str = None, raise_errors = True) -> str:
     """
     Reconciliates duplicated nodes and edges, then writes them using BioCypher.
 
@@ -748,6 +756,17 @@ def write(nodes: list[Tuple], edges: list[Tuple], biocypher_config_path: str, sc
     Returns:
         str: The path to the import file.
     """
+
+    if biocypher_config_path and schema_path:
+        logger.warning("Passing `biocypher_config_path` and `schema_path` to `ontoweaver.write` is deprecated, pass an instance of BioCypher to `bc` instead.")
+        if not bc:
+            bc = biocypher.BioCypher(
+                biocypher_config_path = biocypher_config_path,
+                schema_config_path = schema_path
+            )
+        else:
+            logger.warning("You also passed `bc` to `ontoweaver.write`, I'll ignore both `biocypher_config_path` and `schema_path`.")
+
     if not nodes and not edges:
         msg = "There is no node or edge to write."
         logger.warning(msg)
@@ -760,10 +779,8 @@ def write(nodes: list[Tuple], edges: list[Tuple], biocypher_config_path: str, sc
         assert all(len(e) == 5 for e in edges), "This does not seem to be BioCypher's tuples"
 
         logger.info("Export the graph with BioCypher...")
-        bc = biocypher.BioCypher(
-            biocypher_config_path = biocypher_config_path,
-            schema_config_path = schema_path
-        )
+
+        assert type(bc) == biocypher.BioCypher, f"{bc}"
 
         if nodes:
             bc.write_nodes(nodes)

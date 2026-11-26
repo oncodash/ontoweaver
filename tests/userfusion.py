@@ -35,16 +35,16 @@ if __name__ == "__main__":
             progress()
 
     # Fuse them
-    use_key    = ontoweaver.merge.string.UseKey()
-    identicals = ontoweaver.merge.string.EnsureIdentical()
-    in_lists   = ontoweaver.merge.dictry.Append(fusion_separator)
+    use_key    = ontoweaver.merge.string.use_key()
+    identicals = ontoweaver.merge.string.ensure_identical()
+    in_lists   = ontoweaver.merge.dictry.as_sets(fusion_separator)
     node_fuser = ontoweaver.fuse.Members(ontoweaver.base.Node,
             merge_ID    = use_key,
             merge_label = identicals,
             merge_prop  = in_lists,
         )
 
-    nodes_fusioner = ontoweaver.fusion.Reduce(node_fuser)
+    nodes_fusioner = ontoweaver.fusion.pairwise(node_fuser)
     fnodes = set()
     logging.info(f" | Fuse nodes")
     with alive_bar(len(nodes_congregater), file=sys.stderr) as progress:
@@ -73,7 +73,7 @@ if __name__ == "__main__":
 
     # EDGES FUSION
     # Find duplicates
-    on_STL = ontoweaver.serialize.edge.SourceTargetLabel()
+    on_STL = ontoweaver.serialize.edge_source_target_label()
     edges_congregater = ontoweaver.congregate.Edges(on_STL)
 
     logging.info(f" | Congregate edges")
@@ -82,11 +82,11 @@ if __name__ == "__main__":
             progress()
 
     # Fuse them
-    set_of_ID       = ontoweaver.merge.string.OrderedSet(fusion_separator)
-    identicals      = ontoweaver.merge.string.EnsureIdentical()
-    in_lists        = ontoweaver.merge.dictry.Append(fusion_separator)
-    use_last_source = ontoweaver.merge.string.UseLast()
-    use_last_target = ontoweaver.merge.string.UseLast()
+    set_of_ID       = ontoweaver.merge.string.ordered_set(fusion_separator)
+    identicals      = ontoweaver.merge.string.ensure_identical()
+    in_lists        = ontoweaver.merge.dictry.as_sets(fusion_separator)
+    use_last_source = ontoweaver.merge.string.use_last()
+    use_last_target = ontoweaver.merge.string.use_last()
     edge_fuser = ontoweaver.fuse.Members(ontoweaver.base.GenericEdge,
             merge_ID     = set_of_ID,
             merge_label  = identicals,
@@ -95,7 +95,7 @@ if __name__ == "__main__":
             merge_target = use_last_target
         )
 
-    edges_fusioner = ontoweaver.fusion.Reduce(edge_fuser)
+    edges_fusioner = ontoweaver.fusion.pairwise(edge_fuser)
     fedges = set()
     logging.info(f" | Fuse edges")
     with alive_bar(len(edges_congregater), file=sys.stderr) as progress:
@@ -112,8 +112,10 @@ if __name__ == "__main__":
     # Export the final SKG.
     ###################################################
 
+    bc = ontoweaver.ontoweave.make_biocypher(asked)
+
     # Sort, write, call import script
-    import_file = ontoweaver.ontoweave.write(f_nodes, f_edges, asked)
+    import_file = ontoweaver.ontoweave.write(f_nodes, f_edges, bc, asked)
     print(import_file)
 
     logging.info("Done.")

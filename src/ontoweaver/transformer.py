@@ -1,4 +1,4 @@
-""" The module that stores all the default transformers and the register functions.
+""" The module that stores all the default transformers.
 """
 from __future__ import division
 
@@ -30,41 +30,14 @@ from . import make_value
 from . import make_labels
 from . import base
 from . import loader
+from . import register as ow_register
 
 logger = logging.getLogger("ontoweaver")
 
 
 def register(transformer_class):
-    """Adds the given transformer class to those available to OntoWeaver.
-
-    The given class should inherit from ontoweaver.base.Transformer
-
-    Example::
-
-        import ontoweaver
-
-        class user_transformer(ontoweaver.base.Transformer):
-            def __init__(self, target, target_element_properties, edge=None, columns=None, **kwargs):
-                super().__init__(target, target_element_properties, edge, columns, **kwargs)
-
-            def __call__(self, row, i):
-                for key in self.columns:
-                    yield str(row[key])
-
-        ontoweaver.transformer.register( user_transformer )
-
-        # The mapping can now use "user_transformer" in the transformers list.
-
-    Args:
-        transformer_class: The class to add to the ontoweaver.transformer module.
-    """
-
-    if not issubclass(transformer_class, base.Transformer):
-        logger.error(f"{transformer_class.__name__} should inherit from ontoweaver.base.Transformer.", section="transformer.register", exception = exceptions.InterfaceInheritanceError)
-    current = sys.modules[__name__]
-    logger.debug(f"Adding transformer {transformer_class.__name__}")
-    setattr(current, transformer_class.__name__, transformer_class)
-
+    logger.warning(f"`ontoweaver.transformer.register(...)` is deprecated, use `ontoweaver.register.transformer(...)` instead.")
+    return ow_register.transformer(transformer_class)
 
 # NOTE: transformers pass all kwargs to superclass to allow it to show
 #       the (additional) user-defined arguments when calling __repr__.
@@ -91,7 +64,7 @@ def register_all(module_path):
                 logger.debug(f"{cls}")
                 if issubclass(cls, base.Transformer):
                     logger.info(f"    Register transformer: `{cls}`")
-                    register(cls)
+                    ow_register.transformer(cls)
 
 
 class map(base.Transformer):

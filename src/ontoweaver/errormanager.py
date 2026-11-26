@@ -12,7 +12,6 @@ class ErrorManager:
         self.delayed_infos = []
         self.delayed_print_limit = delayed_print_limit
 
-
     def format_msg(self, msg, section = None, index = None, exception = RuntimeError, indent = 0):
         location = ""
         if section:
@@ -38,6 +37,9 @@ class ErrorManager:
             raise exception(err)
 
         return err
+
+    def __call__(self, msg, section = None, index = None, exception = RuntimeError, indent = 0):
+        return self.error(msg, section, index, exception, indent)
 
 
     def delay_error(self, msg, section = None, index = None, indent = 0):
@@ -95,6 +97,36 @@ class ErrorManager:
                     logger.warning("[...]")
                     logger.warning(msg.format("errors"))
                     break
+            return True
+        else:
+            return False
 
     def __del__(self):
         self.log_all()
+
+default = ErrorManager()
+
+def deprecate_raise_errors(**kwargs):
+    if "error_manager" in kwargs:
+
+        assert not("error_manager" in kwargs and "raise_errors" in kwargs), \
+            "You cannot pass both `raise_errors` AND `error_manager`. Use only `error_manager`."
+
+        assert not("error_manager" in kwargs and "delayed_print_limit" in kwargs), \
+            "You cannot pass both `delayed_print_limit` AND `error_manager`. Use only `error_manager`."
+
+        return kwargs["error_manager"]
+
+    raise_errors = True
+    delayed_print_limit = 20
+
+    if "raise_errors" in kwargs:
+        logger.warning(f"`raise_errors` is deprecated, you should only pass `error_manager`.")
+        raise_errors = kwargs["raise_errors"]
+
+    if "delayed_print_limit" in kwargs:
+        logger.warning(f"`delayed_print_limit` is deprecated, you should only pass `error_manager`.")
+        delayed_print_limit = kwargs["delayed_print_limit"]
+
+    return ErrorManager(raise_errors, delayed_print_limit)
+

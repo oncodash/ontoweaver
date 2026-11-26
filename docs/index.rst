@@ -16,11 +16,11 @@ Overview
    Iterable input data <./sections/iterable_data.rst>
    Writing a Mapping <./sections/mapping_api.rst>
    User-Made Transformers <./sections/user_made_transformers.rst>
+   Information Fusion <./sections/information_fusion.rst>
    Parallel Processing <./sections/parallel_processing.rst>
    Data Validation <./sections/data_validation.rst>
    How to <./sections/how_to.rst>
    FAQ <./sections/FAQ.rst>
    How does OntoWeaver works internally <./sections/processing.rst>
-   Information Fusion <./sections/information_fusion.rst>
    ontoweaver
    About us <./sections/about.rst>
