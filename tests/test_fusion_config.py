@@ -297,6 +297,43 @@ edges:
     fnodes, fedges = fusion(bc_nodes, bc_edges)
 
 
+def test_fusion_config_deduplicate():
+    logger.debug(f"\n########## {inspect.stack()[0][3]} ##########")
+
+    yconfig = '''
+nodes:
+    find_duplicates: !serialize_nodes
+        key: !node_id
+    fusion: !last_element
+edges:
+    find_duplicates: !serialize_edges
+        key: !edge_source_target_label
+    fusion: !first_element
+    '''
+
+    config = yaml.full_load(yconfig)
+    logger.debug(config)
+    fusion = ontoweaver.fusion.Engine(config)
+
+    bc_nodes = [
+        ('1', 'n', {'A': 'a'}),
+        ('2', 'n', {'B': 'b'}),
+        ('2', 'n', {'A': 'a'}),
+        ('1', 'n', {'B': 'b'}),
+    ]
+    bc_edges = [
+        ('_', '1', '2', 'e', {'C': 'c'}),
+        ('_', '1', '2', 'e', {'D': 'd'})
+    ]
+
+    fnodes, fedges = fusion(bc_nodes, bc_edges)
+
+    assert len(fnodes) == 2
+    assert len(fedges) == 1
+    assert ('1', 'n', {'A': 'a'},) not in fnodes
+    assert ('2', 'n', {'B': 'b'},) not in fnodes
+    assert ('_', '1', '2', 'e', {'D': 'd'},) not in fedges
+
 # FIXME TODO test merge.function"
 # FIXME TODO test merge.specific/generic_type"
 

@@ -40,6 +40,8 @@ def register_all(bc = None):
     register.for_yaml(congregate.serialize_edges)
 
     register.for_yaml(pairwise)
+    register.for_yaml(first_element)
+    register.for_yaml(last_element)
 
     register.for_yaml(fuse.edge_attributes)
     register.for_yaml(fuse.node_attributes)
@@ -153,27 +155,31 @@ class Engine:
             fusioned_nodes.append(n)
 
 
-        logger.debug("EDGES REMAP...")
+        # Fusionners without a fuser (e.g. first_element)
+        # cannot possibly keep track edges remapping.
+        if hasattr(self.config[self.k_nodes][self.k_fusion], "fuser"):
+            logger.debug("EDGES REMAP...")
 
-        # If the fusion merged nodes with different IDs,
-        # then the existing edges will have deprecated sources and targets.
-        # We need to "remap" them to the new IDs.
+            # If the fusion merged nodes with different IDs,
+            # then the existing edges will have deprecated sources and targets.
+            # We need to "remap" them to the new IDs.
 
-        # The fusion kepts track of theses changes (if any)
-        # in the following dictionary:
-        ID_mapping = self.config[self.k_nodes][self.k_fusion].fuser.ID_mapping
+            # The fusion kepts track of theses changes (if any)
+            # in the following dictionary:
+            ID_mapping = self.config[self.k_nodes][self.k_fusion].fuser.ID_mapping
 
-        if len(ID_mapping) > 0:
-            # If there is a need to remap.
-            remaped_edges = []
-            # The remap_edge() function apply the ID_mapping onto the previous edges.
-            for e in ontoweaver.fusion.remap_edges(edges, ID_mapping):
-                remaped_edges.append(e)
+            if len(ID_mapping) > 0:
+                # If there is a need to remap.
+                remaped_edges = []
+                # The remap_edge() function apply the ID_mapping onto the previous edges.
+                for e in ontoweaver.fusion.remap_edges(edges, ID_mapping):
+                    remaped_edges.append(e)
+            else:
+                # If we use on_ID/use_key,
+                # we shouldn't have any need to remap sources and target IDs in edges.
+                remaped_edges = edges
         else:
-            # If we use on_ID/use_key,
-            # we shouldn't have any need to remap sources and target IDs in edges.
             remaped_edges = edges
-
 
         logger.debug("EDGES FUSION...")
         # Find duplicates
@@ -294,6 +300,65 @@ class Reduce(pairwise):
     def __init__(self, *args, **kwargs):
         logger.warning(f"Class `fusion.Reduce` is deprecated, use `fusion.pairwise` instead")
         super().__init__(*args, **kwargs)
+
+
+class NthElement(Fusioner):
+    """A Fusioner that takes the Nth elemet of the congregated list.
+
+    It returns a set of unique Elements.
+    """
+    # <TODO update when deprecated>
+    def __init__(self,
+        nth = 0,
+        progress_bar = False,
+        **kwargs
+    ):
+        super().__init__(**kwargs)
+        # </ update when deprecated>
+        self.progress_bar = progress_bar
+        self.nth = nth
+
+    def __call__(self, congregater: congregate.Congregater) -> set[base.Element]:
+        if self.progress_bar:
+            with alive_bar(len(congregater), file=sys.stderr) as progress:
+                for key, elem_list in congregater.duplicates.items():
+                    logger.debug(f"Deduplicate {type(congregater).__name__} with {type(congregater.serializer).__name__} for key: `{key}`")
+                    f = elem_list[self.nth]
+                    yield f
+                    progress()
+        else:
+            for key, elem_list in congregater.duplicates.items():
+                logger.debug(f"Deduplicate {type(congregater).__name__} with {type(congregater.serializer).__name__} for key: `{key}`")
+                f = elem_list[self.nth]
+                yield f
+
+
+class last_element(NthElement):
+    """A Fusioner that takes the last elemet of the congregated list.
+
+    It returns a set of unique Elements.
+    """
+    # <TODO update when deprecated>
+    def __init__(self,
+        progress_bar = False,
+        **kwargs
+    ):
+        super().__init__(nth = -1, **kwargs)
+        # </ update when deprecated>
+
+
+class first_element(NthElement):
+    """A Fusioner that takes the first elemet of the congregated list.
+
+    It returns a set of unique Elements.
+    """
+    # <TODO update when deprecated>
+    def __init__(self,
+        progress_bar = False,
+        **kwargs
+    ):
+        super().__init__(nth = 0, **kwargs)
+        # </ update when deprecated>
 
 
 def remap_edges(edges, ID_mapping):
