@@ -48,6 +48,9 @@ def config_logger(name):
 
 logger = config_logger("ontoweaver")
 
+# The file read by --config-input, if it is not set by the user.
+DEFAULT_CONFIG_INPUT = "ontoweave-config-input.yaml"
+
 # Additional error codes not handled by ontoweaver.exceptions.* classes.
 error_codes = {
     "NetworkXError"   : 129,
@@ -105,6 +108,44 @@ def check_file(filename):
         logger.error(f"Cannot access file `{filename}`.")
         # FIXME raise without exit if asked.debug
         sys.exit(ontoweaver.exceptions.FileAccessError)
+
+
+def load_config_input(filename):
+    """Read the parameters used to load the input data files from a YAML file.
+
+    The file holds a list of data filenames, each with its parameters:
+
+        - data.csv:
+            decimal: ","
+            dtype:
+                A: string
+
+    Return a dictionary of the form {"filename": {"parameter": value}}.
+    An absent file is an error, except for the default one.
+    """
+    if filename == DEFAULT_CONFIG_INPUT and not os.path.exists(filename):
+        return {}
+
+    check_file(filename)
+    with open(filename) as fd:
+        try:
+            entries = yaml.safe_load(fd)
+        except yaml.YAMLError as e:
+            logger.error(f"YAML parsing error: {e}, while parsing: `{filename}`")
+            sys.exit(ontoweaver.exceptions.ParsingError.code)
+
+    config = {}
+    for entry in entries or []:
+        if not isinstance(entries, list) or not isinstance(entry, dict) \
+            or not all(isinstance(kwargs, (dict, type(None))) for kwargs in entry.values()):
+            logger.error(f"Cannot use `{filename}`, it should be a list of" \
+                          " `- DATA:` items, each holding `parameter: value` pairs.")
+            sys.exit(ontoweaver.exceptions.ConfigError.code)
+
+        for data_file, kwargs in entry.items():
+            config.setdefault(data_file, {}).update(kwargs or {})
+
+    return config
 
 
 def config_directories(appname = "ontoweave"):
@@ -232,6 +273,11 @@ def make_cli_parser(appname, config_files):
     do.add_argument("-e", "--pandas-sep", metavar="CHARACTER",
         help="Character used by the Pandas module to separate values in the input file database. [default: guessed from the extension]")
 
+    do.add_argument("--config-input", metavar="FILE", default=DEFAULT_CONFIG_INPUT,
+        help="A YAML file listing the parameters used to load the input data files," \
+        " instead of passing them as JSON in the DATA:MAPPING argument." \
+        " Parameters passed as JSON take precedence over this file. [default: %(default)s, if it exists]")
+
     do.add_argument("-D", "--debug", action="store_true",
         help="Run in debug mode. Disables `--pass-errors`. NOTE: this will disable explicit error codes and show the call stack.")
         # Implies `--log-level DEBUG`.
@@ -239,9 +285,12 @@ def make_cli_parser(appname, config_files):
     return do
 
 
-def parse_data_map(data_map):
+def parse_data_map(data_map, config_input = {}):
     """
     Parse a data-to-mapping argument of the form DATA[{"key":val}]:MAPPING.
+
+    config_input: additional parameters for each DATA, as returned by load_config_input().
+                  The ones passed as JSON take precedence.
     """
     if ":" not in data_map:
         msg = f"Cannot parse the DATA[{{KWARGS}}]:MAPPING `{data_map}`, I cannot find the colon character."
@@ -267,6 +316,8 @@ def parse_data_map(data_map):
         # No JSON kwargs.
         data = data_args
         kwargs = {}
+
+    kwargs = {**config_input.get(data, {}), **kwargs}
 
     logger.debug(f"        - data file: `{data}`, load with kwargs: {kwargs}, process by mapping file: `{map}`")
     return data,map,kwargs
@@ -308,6 +359,7 @@ def extract(asked):
     logger.debug(f"    debug: `{asked.debug}`")
     logger.debug(f"    log-level: `{asked.log_level}`")
     logger.debug(f"    pass-errors: `{asked.pass_errors}`")
+    logger.debug(f"    config-input: `{asked.config_input}`")
     logger.debug(f"    validate-only: `{asked.validate_only}`")
     logger.debug(f"    validate-output: `{asked.validate_output}`")
 
@@ -328,10 +380,12 @@ def extract(asked):
     else:
         asked_mapping = asked.mapping
 
+    config_input = load_config_input(asked.config_input)
+
     logger.debug("    parsed mappings:")
     file_mappings = []
     for data_map in asked_mapping:
-        data_file,map_file,kwargs = parse_data_map(data_map)
+        data_file,map_file,kwargs = parse_data_map(data_map, config_input)
         file_mappings.append((data_file, map_file, kwargs))
         logger.debug(f"    `{data_file}`{kwargs} => `{map_file}`")
 
