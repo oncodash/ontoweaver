@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `first_element` and `last_element` fusioners.
+- `ontoweave --config-input` reads the parameters used to load the data files from a YAML file.
 
 
 [v2.0.0] -- 2026-12-01

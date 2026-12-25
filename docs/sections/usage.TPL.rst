@@ -167,6 +167,28 @@ For tabular data files, OntoWeaver use functions from
     For the list of available string representations of types, see the
     `Pandas doc about dtypes <https://pandas.pydata.org/pandas-docs/stable/user_guide/basics.html#basics-dtypes>`_.
 
+If there are many parameters, you can write them in a YAML file instead, and pass
+it with ``--config-input``. The file is a list of input data filenames, each with
+its parameters:
+
+.. code:: yaml
+
+    - data.csv:
+        sep: ";"
+        dtype:
+            A: string
+            B: Int64
+
+.. code:: sh
+
+    ontoweave --config-input my-input.yaml data.csv:mapping.yaml
+
+The filenames must be written exactly as in the ``DATA:MAPPING`` argument, and
+the ones that are not used there are ignored. A parameter passed as JSON takes
+precedence over the same parameter in the file. Without ``--config-input``,
+OntoWeaver reads ``ontoweave-config-input.yaml`` in the current directory, if
+it exists.
+
 
 For OWL data files, OntoWeaver uses `RDFlib <https://rdflib.readthedocs.io>`_:
 
