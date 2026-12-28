@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `first_element` and `last_element` fusioners.
+- `map` can treat column names as ordered alternatives with `columns_as_synonyms: true` (#235).
 
 
 [v2.0.0] -- 2026-12-01
