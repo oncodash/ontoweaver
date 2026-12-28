@@ -82,6 +82,18 @@ class map(base.Transformer):
                 else:
                     yield row[key]
 
+    class SynonymValueMaker(make_value.ValueMaker):
+        """Select the first available column by name, regardless of its value."""
+
+        def __call__(self, columns, row, i):
+            for key in columns:
+                if key in row:
+                    yield row[key]
+                    return
+            self.delay_warning(
+                f"None of the column synonyms {columns} found in data. "
+                f"Available columns: {list(row.keys())}")
+
     def __init__(self,
             properties_of,
             label_maker = None,
@@ -90,6 +102,7 @@ class map(base.Transformer):
             output_validator: validate.OutputValidator = None,
             multi_type_dict = None,
             raise_errors = True,
+            columns_as_synonyms: bool = False,
             **kwargs
         ):
         """
@@ -104,9 +117,11 @@ class map(base.Transformer):
             output_validator: the OutputValidator object used for validating transformer output.
             multi_type_dict: the dictionary holding regex patterns for node and edge type branching based on cell values.
             raise_errors: if True, the caller is asking for raising exceptions when an error occurs
+            columns_as_synonyms: If true, use only the first column present in the row, in mapping order.
         """
 
-        self.value_maker = self.ValueMaker(raise_errors=raise_errors)
+        maker = self.SynonymValueMaker if columns_as_synonyms is True else self.ValueMaker
+        self.value_maker = maker(raise_errors=raise_errors)
 
         super().__init__(properties_of,
             self.value_maker,
@@ -118,6 +133,10 @@ class map(base.Transformer):
             raise_errors=raise_errors,
             **kwargs
         )
+
+        if not isinstance(columns_as_synonyms, bool):
+            self.error("The `columns_as_synonyms` option must be a boolean.",
+                       section="map.call", exception=exceptions.TransformerConfigError)
 
         if not self.columns:
             self.error(f"No column declared for the `{type(self).__name__}` transformer, did you forgot to add a `columns` keyword?", section="map.call", exception = exceptions.TransformerInputError)
