@@ -208,6 +208,24 @@ and edges. For example:
                - variant
                - patient_has_variant # Edge type.
 
+By default, ``map`` extracts a value from each listed column. When different
+files use different names for the same field, set ``columns_as_synonyms`` to
+``true`` to select a single column.
+
+.. code:: yaml
+
+       - map:
+           columns: [customer_id, client_id]
+           columns_as_synonyms: true
+           to_object: customer
+           via_relation: belongs_to
+
+For each row, ``map`` uses ``customer_id`` if that column exists, even if the
+cell is empty. It uses ``client_id`` only when ``customer_id`` is absent.
+If neither name exists, it issues one warning and yields no value.
+This option also works for subjects and properties. The generated schema
+keeps the declared type and property names.
+
 
 split
 ~~~~~
